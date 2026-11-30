@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultForm, previewRequest, confirmState, FRESH_MS, TYPE_HOLD_MS, stepLevel, stepRisk, pendingEntry, tradesOf, changeRequest, money, nextUnit, pipsText, slipText } from '../web/js/ticketcore.js';
+import { formMemory, fromMemory, defaultForm, previewRequest, confirmState, FRESH_MS, TYPE_HOLD_MS, stepLevel, stepRisk, pendingEntry, tradesOf, changeRequest, money, nextUnit, pipsText, slipText } from '../web/js/ticketcore.js';
 
 const SETTINGS = { presets: [1, 1.5, 2], riskBase: 'equity', defaultSLPips: 20, defaultTPMode: 'r', defaultTPValue: 2, pendingOffsetPips: 10 };
 
@@ -84,6 +84,16 @@ test('Confirm waits a moment after the order turned into the other type', () => 
   assert.match(confirmState({ ...st, holdUntil: 1000 + TYPE_HOLD_MS }, 1500).why, /type just changed/);
   assert.equal(confirmState({ ...st, holdUntil: 1000 + TYPE_HOLD_MS, preview: { ...st.preview, at: 3000 } }, 3100).ok, true, 'free again after the hold');
   assert.equal(confirmState({ ...st, holdUntil: 0 }, 1500).ok, true, 'no hold');
+});
+
+test('each symbol keeps its own stop, target and risk', () => {
+  const f = { slMode: 'pips', slValue: '150', tpMode: 'r', tpValue: 2, riskMode: 'percent', riskValue: 1.5, pending: true, entry: 2650 };
+  const kept = formMemory(f);
+  assert.deepEqual(kept, { slMode: 'pips', slValue: 150, tpMode: 'r', tpValue: 2, riskMode: 'percent', riskValue: 1.5 }, 'numbers only, no entry or side');
+  assert.deepEqual(fromMemory(kept), kept);
+  assert.deepEqual(fromMemory({ slMode: 'pips', slValue: 20, tpMode: 'feet', tpValue: 3, riskMode: 'money', riskValue: -5 }), { slMode: 'pips', slValue: 20 }, 'only what is usable');
+  assert.equal(fromMemory(null), null);
+  assert.equal(fromMemory({ slMode: 'pips', slValue: 0 }), null, 'nothing usable: nothing');
 });
 
 test('a pending order starts its offset away, on the limit side', () => {

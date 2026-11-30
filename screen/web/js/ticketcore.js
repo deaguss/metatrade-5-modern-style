@@ -61,6 +61,23 @@ export function confirmState(st, now) {
 
 export const UNITS = { risk: ['percent', 'lots', 'money'], sl: ['pips', 'price'], tp: ['r', 'pips', 'price'] };
 
+// The ticket's numbers kept for one symbol: its stop, target and risk, as the trader left them there.
+export function formMemory(f) {
+  return { slMode: f.slMode, slValue: Number(f.slValue), tpMode: f.tpMode, tpValue: Number(f.tpValue), riskMode: f.riskMode, riskValue: Number(f.riskValue) };
+}
+
+// A symbol's numbers back from what was kept, each checked (a known unit, a number above 0); null
+// when nothing usable was kept.
+export function fromMemory(m) {
+  if (!m || typeof m !== 'object') return null;
+  const ok = (mode, units, v) => units.includes(mode) && Number.isFinite(Number(v)) && Number(v) > 0;
+  const out = {};
+  if (ok(m.slMode, UNITS.sl, m.slValue)) Object.assign(out, { slMode: m.slMode, slValue: Number(m.slValue) });
+  if (ok(m.tpMode, UNITS.tp, m.tpValue)) Object.assign(out, { tpMode: m.tpMode, tpValue: Number(m.tpValue) });
+  if (ok(m.riskMode, UNITS.risk, m.riskValue)) Object.assign(out, { riskMode: m.riskMode, riskValue: Number(m.riskValue) });
+  return Object.keys(out).length ? out : null;
+}
+
 // A field's next unit (the unit button cycles them) and its value in that unit, so the order stays
 // what it was. MT5's preview gives the exact value; without one (no side picked yet, or the order
 // was just sent) it comes from the market and the account, else from the EA's defaults.

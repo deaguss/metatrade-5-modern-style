@@ -7,7 +7,7 @@ import { el, esc, dragBy, toast, confirmBox } from './ui.js';
 import { icon } from './icons.js';
 import { formatPrice, clamp, debounce } from './util.js';
 import { tfLabel } from './timeframes.js';
-import { defaultForm, previewRequest, confirmState, FRESH_MS, TYPE_HOLD_MS, stepLevel, stepRisk, pendingEntry, money, nextUnit, pipsText, slipText } from './ticketcore.js';
+import { formMemory, fromMemory, defaultForm, previewRequest, confirmState, FRESH_MS, TYPE_HOLD_MS, stepLevel, stepRisk, pendingEntry, money, nextUnit, pipsText, slipText } from './ticketcore.js';
 
 const ACCOUNT_WORD = { demo: 'DEMO', real: 'REAL', contest: 'CONTEST' };
 const MODE_LABEL = { pips: 'pips', price: 'price', r: 'R', percent: '%', money: '$', lots: 'lot' };
@@ -244,7 +244,7 @@ export class Ticket {
     this.term = m;
     if (first) {
       const saved = this.o.layout.ticketRiskBase;
-      this.form = { ...defaultForm(m.settings), pending: this.form.pending, entry: this.form.entry };
+      this.form = { ...defaultForm(m.settings), pending: this.form.pending, entry: this.form.entry, ...(this.kept(this.symbol) || {}) };
       if (saved === 'equity' || saved === 'balance') this.form.riskBase = saved;
     }
     this.paint();
@@ -268,14 +268,53 @@ export class Ticket {
     this.bid = NaN;
     this.ask = NaN;
     this.recallIndex = { sl: -1, tp: -1 };
-    // another symbol's prices mean nothing here: a pending entry, or a level typed as a price
+    // This symbol's own numbers: as the trader left them here, else the stop and target of the last
+    // trade on it (from the EA), else the EA's defaults. Another symbol's mean nothing here.
     this.form.entry = 0;
     this.entryAuto = false;
     const d = defaultForm(this.term ? this.term.settings : null);
-    if (this.form.slMode === 'price') [this.form.slMode, this.form.slValue] = ['pips', d.slValue];
-    if (this.form.tpMode === 'price') [this.form.tpMode, this.form.tpValue] = d.tpMode === 'price' ? ['r', 2] : [d.tpMode, d.tpValue];
+    const kept = this.kept(symbol);
+    Object.assign(this.form, { slMode: d.slMode, slValue: d.slValue, tpMode: d.tpMode, tpValue: d.tpValue }, kept || {});
     if (this.linked) this.watch();
+    if (this.linked && !kept) this.recallLast(symbol);
     this.paint();
+  }
+
+  kept(symbol) {
+    const mem = this.o.layout.ticketMemory;
+    return symbol && mem ? fromMemory(mem[symbol]) : null;
+  }
+
+  // The ticket's numbers kept for this symbol, as they are now.
+  remember() {
+    if (!this.symbol) return;
+    const mem = (this.o.layout.ticketMemory = this.o.layout.ticketMemory || {});
+    const now = formMemory(this.form);
+    const was = mem[this.symbol];
+    if (was && JSON.stringify(was) === JSON.stringify(now)) return;
+    mem[this.symbol] = now;
+    this.o.save();
+  }
+
+  // A symbol never used on the ticket: the stop and target of the last trade on it, as Last brings
+  // them, unless the trader changed them meanwhile.
+  async recallLast(symbol) {
+    const before = JSON.stringify(formMemory(this.form));
+    const got = {};
+    for (const which of ['sl', 'tp']) {
+      try {
+        const r = await this.feed.request({ t: 'ticket.recall', symbol, side: 'buy', entry: 0, which, back: 0 });
+        if (r.ok && which === 'sl') Object.assign(got, { slMode: r.slMode, slValue: r.slValue });
+        if (r.ok && which === 'tp') Object.assign(got, { tpMode: r.tpMode, tpValue: r.tpValue });
+      } catch (e) {
+        return;
+      }
+    }
+    if (symbol !== this.symbol || JSON.stringify(formMemory(this.form)) !== before) return;
+    const ok = fromMemory({ ...formMemory(this.form), ...got });
+    if (!ok || !Object.keys(got).length) return;
+    Object.assign(this.form, ok);
+    this.changed();
   }
 
   async watch() {
@@ -312,6 +351,7 @@ export class Ticket {
   }
 
   changed() {
+    this.remember();
     this.paint();
     if (this.side) this.schedule();
   }
