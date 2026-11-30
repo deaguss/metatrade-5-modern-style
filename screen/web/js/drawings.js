@@ -278,7 +278,7 @@ export class Drawings {
     if (this.hitHandle(c, x, y)) return 'pointer';
     const it = this.hitItem(c, x, y);
     this.hover = it ? it.id : null;
-    return it ? (it.locked || this.locked ? 'pointer' : 'move') : '';
+    return it ? 'pointer' : '';
   }
 
   // A press on the plot. true when the drawings took it (else the chart pans).

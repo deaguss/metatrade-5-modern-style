@@ -9,6 +9,13 @@ import { setPixelRatio } from './tools.js';
 
 const TIME_H = 28;
 
+// The mouse pointer on the plot, as on the big charting sites: a thin cross (light, with a dark edge
+// so it shows on any background), a small dot, or the usual arrow. A drawing tool always uses the cross.
+const svgCursor = (svg, x, y, fallback) => 'url("data:image/svg+xml;utf8,' + svg.replace(/#/g, '%23').replace(/"/g, "'") + '") ' + x + ' ' + y + ', ' + fallback;
+const CROSS = svgCursor('<svg xmlns="http://www.w3.org/2000/svg" width="19" height="19"><path d="M9.5 0v19M0 9.5h19" stroke="#000" stroke-opacity=".55" stroke-width="3"/><path d="M9.5 0v19M0 9.5h19" stroke="#fff" stroke-width="1"/></svg>', 9, 9, 'crosshair');
+const DOT = svgCursor('<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11"><circle cx="5.5" cy="5.5" r="2.5" fill="#fff" stroke="#000" stroke-opacity=".6"/></svg>', 5, 5, 'default');
+export const CURSORS = { cross: CROSS, dot: DOT, arrow: 'default' };
+
 export class Chart {
   constructor(el) {
     this.el = el;
@@ -38,6 +45,7 @@ export class Chart {
     this.dirty = true;
     this.lastData = 0;       // when the last live bar arrived (performance.now)
     this.message = '';       // shown in the middle when there is nothing to draw
+    this.cursorMode = 'cross';   // the pointer on the plot: 'cross', 'dot' or 'arrow'
     this.onNeedHistory = () => {};
     this.onHover = () => {};
     this.onFrame = () => {};
@@ -588,7 +596,10 @@ export class Chart {
         this.layer = this.drawings.tool || this.drawings.pending ? null : this.layers.find((L) => L.down(ctx, x, y)) || null;
         if (this.layer) this.mode = 'layer';
         else if (this.drawings.down(ctx, x, y)) this.mode = 'draw';
-        else this.mode = 'pan';
+        else {
+          this.mode = 'pan';
+          cv.style.cursor = 'grabbing';   // the chart in hand while it is dragged
+        }
       } else if (area === 'price') this.mode = 'scaleP';
       else if (area === 'time') this.mode = 'scaleT';
       this.dirty = true;
@@ -601,7 +612,7 @@ export class Chart {
       if (this.mode === 'layer') this.layer.move(this.context(), x, y);
       else if (this.mode === 'draw' || (!this.mode && this.drawings.pending)) {
         this.drawings.move(this.context(), x, y);
-        if (!this.mode) cv.style.cursor = 'crosshair';
+        if (!this.mode) cv.style.cursor = CROSS;
       } else if (this.mode === 'pan') {
         v.right = p.right - (x - p.x) / v.barW;
         if (Math.abs(y - p.y) > 6 || !v.auto) {
@@ -635,13 +646,15 @@ export class Chart {
         const ctx = this.context();
         let cur = '';
         if (!this.drawings.tool) for (const L of this.layers) if ((cur = L.cursorAt(ctx, x, y))) break;
-        cv.style.cursor = cur || this.drawings.cursorAt(ctx, x, y) || 'crosshair';
+        const d = this.drawings.cursorAt(ctx, x, y);
+        cv.style.cursor = cur || (d === 'crosshair' ? CROSS : d) || CURSORS[this.cursorMode] || CROSS;
       } else cv.style.cursor = this.mouse.area === 'price' ? 'ns-resize' : this.mouse.area === 'time' ? 'ew-resize' : 'default';
       if (this.mouse.area === 'plot' && this.series && this.series.length) this.onHover(Math.round(v.iOf(x)));
       this.dirty = true;
     });
     const end = (e) => {
       if (!this.mode) return;
+      if (this.mode === 'pan') cv.style.cursor = CURSORS[this.cursorMode] || CROSS;
       const { x, y } = pos(e);
       if (this.mode === 'draw') this.drawings.up(this.context(), x, y);
       if (this.mode === 'layer' && this.layer) this.layer.up(this.context(), x, y);

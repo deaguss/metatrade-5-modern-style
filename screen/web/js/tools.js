@@ -713,7 +713,7 @@ export function usableDistance(d, entry) {
 function positionTool(side) {
   return {
     name: side > 0 ? 'Long position' : 'Short position',
-    group: 'positions',
+    group: side > 0 ? 'long' : 'short',
     n: 1,
     side,
     defaults: POSITION,
@@ -835,7 +835,8 @@ export const GROUPS = [
   { id: 'fib', name: 'Fibonacci', tools: ['fib'] },
   { id: 'shapes', name: 'Shapes', tools: ['rect', 'rotrect', 'triangle', 'path', 'arrow'] },
   { id: 'text', name: 'Text', tools: ['text'] },
-  { id: 'positions', name: 'Positions', tools: ['long', 'short'] },
+  { id: 'long', name: 'Long position', tools: ['long'] },
+  { id: 'short', name: 'Short position', tools: ['short'] },
   { id: 'measure', name: 'Measure', tools: ['prange', 'dprange'] },
 ];
 

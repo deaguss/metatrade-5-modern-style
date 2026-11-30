@@ -1,6 +1,6 @@
 // InnaChart: wires the feed from MT5, the chart, the toolbars, the drawings, the templates
 // and the network indicator together.
-import { Chart } from './chart.js';
+import { Chart, CURSORS } from './chart.js';
 import { Series } from './series.js';
 import { Feed } from './feed.js';
 import { Store } from './store.js';
@@ -39,6 +39,7 @@ const LAYOUT_DEFAULT = {
   grid: '1',           // one chart, or the screen split: '2v', '2h', '3', '4'
   panes: null,         // each chart's {symbol, tf}, kept for up to four (symbol and tf: the active one's)
   active: 0,           // the active chart's place
+  cursorMode: 'cross', // the pointer on the charts: 'cross', 'dot' or 'arrow'
 };
 
 const app = {
@@ -368,9 +369,23 @@ const chartWrap = document.getElementById('chart-wrap');
 const toolsGrip = el('div', 'tools-grip', icon('grip', 16));
 toolsGrip.title = 'Drag to move the drawing tools';
 left.appendChild(toolsGrip);
-const cursorBtn = el('button', 'tool', icon('cursor'));
-cursorBtn.title = 'Cursor (Esc)';
-cursorBtn.addEventListener('click', () => D.setTool(null));
+const cursorBtn = el('button', 'tool', icon('cursor') + '<span class="more">' + icon('chevron', 10) + '</span>');
+cursorBtn.title = 'Cursor (Esc); the small arrow or a right-click picks its look: cross, dot or arrow';
+const cursorMenu = () => menuNear(cursorBtn, [{ title: 'The pointer on the chart' }].concat([['cross', 'Cross'], ['dot', 'Dot'], ['arrow', 'Arrow']].map(([id, label]) => ({
+  label, check: (app.layout.cursorMode || 'cross') === id, action: () => {
+    app.layout.cursorMode = id;
+    for (const q of panes) q.chart.cursorMode = id;
+    saveLayout();
+  },
+}))));
+cursorBtn.addEventListener('click', (e) => {
+  if (e.target.closest('.more')) cursorMenu();
+  else D.setTool(null);
+});
+cursorBtn.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  cursorMenu();
+});
 left.appendChild(cursorBtn);
 left.appendChild(el('div', 'sep'));
 const groupBtns = new Map();
@@ -380,19 +395,12 @@ for (const g of GROUPS) {
   const current = () => app.layout.groupTool[g.id] || g.tools[0];
   const paint = () => {
     const t = current();
-    b.innerHTML = icon(t) + (g.tools.length > 1 ? '<span class="more">' + icon('chevron', 10) + '</span>' : '');
-    b.title = TOOLS[t].name + (TOOLS[t].key ? ' (' + TOOLS[t].key + ')' : '') + (g.tools.length > 1 ? '; the small arrow shows more' : '');
+    const more = g.tools.length > 1 || g.tools.some((x) => Object.keys(app.templates.tools[x] || {}).length);
+    const def = app.templates.defaults.tools[t];
+    b.innerHTML = icon(t) + (more ? '<span class="more">' + icon('chevron', 10) + '</span>' : '');
+    b.title = TOOLS[t].name + (def ? ' with "' + def + '"' : '') + (TOOLS[t].key ? ' (' + TOOLS[t].key + ')' : '') + (more ? '; the small arrow shows more' : '');
   };
-  const flyout = () => {
-    const r = b.getBoundingClientRect();
-    if (!toolsFloating()) {
-      menu(groupMenu(g), r.right + 4, r.top);
-      return;
-    }
-    // under the floating bar, or over it when the bar is low on the screen
-    const m = menu(groupMenu(g), r.left, r.bottom + 4);
-    if (m.offsetTop < r.bottom) m.style.top = Math.max(4, r.top - 4 - m.offsetHeight) + 'px';
-  };
+  const flyout = () => menuNear(b, groupMenu(g));
   b.addEventListener('click', (e) => {
     if (e.target.closest('.more')) {
       flyout();
@@ -504,17 +512,52 @@ function pickTool(g, t, armed) {
 
 const byName = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 
-// A group's tools, each followed by its saved templates: picking one draws the next drawing with it.
+// A menu next to a tool button: beside the docked bar, under the floating one (over it when low).
+function menuNear(b, items) {
+  const r = b.getBoundingClientRect();
+  if (!toolsFloating()) return menu(items, r.right + 4, r.top);
+  const m = menu(items, r.left, r.bottom + 4);
+  if (m.offsetTop < r.bottom) m.style.top = Math.max(4, r.top - 4 - m.offsetHeight) + 'px';
+  return m;
+}
+
+// A group's tools (each with the template its new drawings start from), then each tool's templates
+// in a dropdown of their own, and saving the selected drawing as a new one.
 function groupMenu(g) {
   const items = [];
   for (const t of g.tools) {
-    items.push({ label: TOOLS[t].name, icon: t, hint: TOOLS[t].key || '', check: D.tool === t && !D.armed, action: () => pickTool(g, t) });
-    const list = app.templates.tools[t] || {};
-    for (const n of Object.keys(list).sort(byName)) {
-      items.push({ label: '    ' + n, check: !!(D.armed && D.armed.type === t && D.armed.name === n), action: () => pickTool(g, t, { name: n, s: list[n] }) });
-    }
+    const def = app.templates.defaults.tools[t];
+    items.push({ label: TOOLS[t].name + (def ? '  \u00b7  ' + def : ''), icon: t, hint: TOOLS[t].key || '', check: D.tool === t, action: () => pickTool(g, t) });
   }
+  const sel = D.selectedItem;
+  const canSave = !!(sel && g.tools.includes(sel.type));
+  const withTemplates = g.tools.filter((t) => Object.keys(app.templates.tools[t] || {}).length);
+  if (withTemplates.length || canSave) items.push({ sep: true });
+  for (const t of withTemplates) {
+    const n = Object.keys(app.templates.tools[t]).length;
+    items.push({ label: (g.tools.length > 1 ? TOOLS[t].name + ' templates' : 'Templates') + ' (' + n + ')', icon: 'template', hint: '\u25be',
+      action: () => menuNear(groupBtns.get(g.id), templateChoices(g, t)) });
+  }
+  if (canSave) items.push({ label: 'Save the selected one as a template...', icon: 'template', action: () => saveToolTemplate(sel) });
   return items;
+}
+
+// A tool's templates, to pick the one its new drawings start from (kept until another is picked).
+function templateChoices(g, t) {
+  const list = app.templates.tools[t] || {};
+  const def = app.templates.defaults.tools[t];
+  return [{ title: 'New ' + TOOLS[t].name.toLowerCase() + 's start from' },
+    { label: 'No template (the plain settings)', check: !def, action: () => useTemplate(g, t, null) }]
+    .concat(Object.keys(list).sort(byName).map((n) => ({ label: n, check: n === def, action: () => useTemplate(g, t, n) })));
+}
+
+function useTemplate(g, t, name) {
+  setToolDefault(t, name);
+  app.layout.groupTool[g.id] = t;
+  groupBtns.get(g.id).paint();
+  saveLayout();
+  D.setTool(t);
+  toast(TOOLS[t].name + (name ? ' "' + name + '"' : '') + ': click on the chart. New ones start from it until you pick another.', 3500);
 }
 
 function paintTools() {
@@ -623,11 +666,15 @@ function placeFtb() {
   }
 }
 
-function drawingMenu(it) {
+function drawingMenu(it, x, y) {
   const list = app.templates.tools[it.type] || {};
   const names = Object.keys(list).sort(byName);
+  const pick = () => [{ title: 'Apply a template' }].concat(names.map((n) => ({ label: n, action: () => {
+    D.applyTemplate(it.id, list[n]);
+    chart.invalidate();
+  } })));
   const templates = names.length
-    ? [{ title: 'Templates' }].concat(names.map((n) => ({ label: n, action: () => D.applyTemplate(it.id, list[n]) })), [{ sep: true }])
+    ? [{ label: 'Templates (' + names.length + ')', icon: 'template', hint: '\u25be', action: () => menu(pick(), x || 200, y || 120) }, { sep: true }]
     : [];
   return templates.concat([
     { label: 'Settings...', icon: 'gear', action: () => openDrawingSettings(it) },
@@ -677,8 +724,10 @@ async function saveToolTemplate(it) {
   if (!name || !name.trim()) return;
   const list = (app.templates.tools[it.type] = app.templates.tools[it.type] || {});
   list[name.trim().slice(0, 60)] = D.templateOf(it);
+  app.templates.defaults.tools[it.type] = name.trim().slice(0, 60);
   await saveTemplates();
-  toast('Saved the template "' + name.trim() + '"');
+  for (const b of groupBtns.values()) b.paint();
+  toast('Saved the template "' + name.trim() + '": new ' + TOOLS[it.type].name.toLowerCase() + 's start from it', 4000);
 }
 
 function chooseToolDefault(type) {
@@ -693,6 +742,7 @@ function setToolDefault(type, name) {
   if (name) app.templates.defaults.tools[type] = name;
   else delete app.templates.defaults.tools[type];
   saveTemplates();
+  for (const b of groupBtns.values()) b.paint();
 }
 
 async function removeToolTemplate(type) {
@@ -1331,7 +1381,7 @@ function wirePane(p) {
   c.onOpenSettings = (it) => openDrawingSettings(it);
   c.onContextMenu = (it, x, y) => {
     if (it) {
-      menu(drawingMenu(it), x, y);
+      menu(drawingMenu(it, x, y), x, y);
       return;
     }
     menu([
@@ -1351,6 +1401,7 @@ function wirePane(p) {
   };
   d.magnet = !!app.layout.magnet;
   d.stay = !!app.layout.stay;
+  c.cursorMode = CURSORS[app.layout.cursorMode] ? app.layout.cursorMode : 'cross';
   if (active) {
     // like the other charts: their style, and their drawings locked or hidden
     c.style = active.chart.style;
@@ -1480,6 +1531,7 @@ async function start() {
   chart.style = merge(chartStart(emptyTemplates()), app.layout.style || chartStart(app.templates));
   D.magnet = !!app.layout.magnet;
   D.stay = !!app.layout.stay;
+  chart.cursorMode = CURSORS[app.layout.cursorMode] ? app.layout.cursorMode : 'cross';
   chart.layout();
   const wanted = Math.min(Math.max(0, Number(app.layout.active) || 0), gridOf(app.layout.grid).n - 1);
   setGrid(app.layout.grid);
