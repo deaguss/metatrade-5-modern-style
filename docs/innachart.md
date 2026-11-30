@@ -88,7 +88,8 @@ Drawings are kept per symbol and show on every timeframe. Undo and redo with `Ct
 
 ### Long and short positions
 
-Click where the entry is. The green zone is the target, the red zone the stop. Drag the handles on
+The **Long position** and **Short position** buttons sit side by side on the drawing toolbar. Click
+one, then click where the entry is. The green zone is the target, the red zone the stop. Drag the handles on
 the left to move the entry, the target or the stop, and the one on the right to change the width.
 
 The box shows the distance, the % and the pips to the target and the stop, the money at each, the
@@ -100,14 +101,15 @@ your MetaTrader 5 account instead of a fixed size.
 
 ### Templates
 
-- **Right-click a tool** on the left (or click its small arrow): under each tool are its saved
-  templates. Pick one, for example a long position's "150 150", and click on the chart: the
-  position is drawn with that template's risk, stop and target.
-- **Right-click a drawing** for its templates too: picking one applies it to that drawing.
+- **Right-click a tool** (or click its small arrow), then **Templates**: pick one, for example a long
+  position's "150 150". From then on a click on that tool draws with it, until you pick another
+  (or **No template**); the tool's tooltip says which one it uses.
+- **Save the selected one as a template** is in the same menu while a drawing of that tool is
+  selected. A template you save becomes the one its tool draws with.
+- **Right-click a drawing**, then **Templates**, to apply one to that drawing.
 - A **drawing template** keeps a drawing's settings: open the template menu on the floating toolbar
   and choose **Save as a template**. A position template also keeps the distances of its stop and
   target, so applying it puts them at the same distance from the entry.
-- **New drawings start from** a template you choose, per tool.
 - A **chart template** keeps the chart's look: **Chart settings** (the gear at the top right) >
   **Template** > **Save as a template**.
 - **Import templates** and **Export templates** (in the same menu, or right-click the chart) read and
@@ -185,7 +187,7 @@ The tray icon's menu opens the saved files folder.
 |---|---|
 | The ticket says "put the ActionInna EA on a chart" | Drag Expert Advisors > ActionInna onto a chart (Algo Trading on, input **Serve InnaChart's order ticket** on) |
 | "Waiting for MetaTrader 5" | Add the InnaChart service (Set up, step 2). In the Navigator, Services > InnaChart must not show as stopped |
-| The screen does not open with MetaTrader 5 | Is the tray icon there? If not, start **InnaChart** from `%LOCALAPPDATA%\InnaChart\app`, and run `install.bat` again to let it start with Windows |
+| The screen does not open with MetaTrader 5 | Is the tray icon there? If not, start **InnaChart** from `%LOCALAPPDATA%\InnaChart\app`, and run `install.bat` again to let it start with Windows. Since 1.3 it starts as soon as you sign in (a task in Task Scheduler), not after the other startup programs |
 | The screen was closed by mistake | Click the tray icon, or press `Ctrl+Alt+M` |
 | "Neither Microsoft Edge nor Google Chrome was found" | The screen is shown in an Edge (or Chrome) app window: install either |
 | The broker ping is red | Your link to the broker is slow; the screen shows MetaTrader 5's own number |

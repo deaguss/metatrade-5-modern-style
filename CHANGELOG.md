@@ -50,7 +50,15 @@ All notable changes to MetaTrader 5 Modern Style are recorded here. The format f
 - The watchlist shows a price for a symbol with no tick yet (its last bar's close) and its change once
   MetaTrader 5 has loaded yesterday's bar, instead of "-".
 - Open trades sit over a faint red zone (entry to stop loss) and a faint green one (entry to take
-  profit), like a long or short position drawing; a pending order's entry line and price always show.
+  profit), like a long or short position drawing.
+- **Long position** and **Short position** each have their own button. A tool's templates are in a
+  **Templates** dropdown; the one picked (or the one just saved) is what the tool draws with from
+  then on, so a "150 150" is one click away.
+- The order ticket keeps its stop loss, take profit and risk **per symbol**: back on a symbol, they
+  are as you left them there; a symbol never used on the ticket starts from the stop and target of
+  your last trade on it.
+- The pointer on the chart: a thin **cross** (the default), a **dot** or the **arrow**, picked from the
+  cursor button's small arrow; the hand while you drag the chart or point at a drawing.
 - Right-click a watchlist symbol for **Split view**: open it on one of the charts on the screen, or in
   a new chart beside them.
 - A **Clear** button (the eraser at the top) removes the drawings on the chart, or on every chart on
@@ -61,6 +69,10 @@ All notable changes to MetaTrader 5 Modern Style are recorded here. The format f
 - The watchlist drops the Chg column, then Chg%, as it gets narrower, so no column is cut off.
 - The chart no longer flickers while a panel beside it is dragged, nor the glued screen while
   MetaTrader 5 is moved.
+- InnaChart starts as soon as you sign in to Windows (a task in Task Scheduler made by `install.bat`),
+  not after the other startup programs, which kept MetaTrader 5 without its screen for a minute or two.
+- A pending order's lines (entry, stop loss, take profit) and prices always show; its labels and zone
+  show while the mouse is on it.
 - InnaChart as a window of its own stays maximized after a restart, if it was maximized.
 - A second InnaChart started for tests (`--no-glue`) no longer closes the screen of the one already
   running, and the tray menu opens a closed screen again at the first click.
