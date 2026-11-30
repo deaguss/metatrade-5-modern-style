@@ -964,6 +964,7 @@ const ticket = feed ? new Ticket(document.getElementById('chart-wrap'), {
     return app.layout;
   },
   save: () => saveLayout(),
+  store,
   onShow: (on) => tradeBtn.classList.toggle('on', on),
 }) : null;
 if (ticket) {

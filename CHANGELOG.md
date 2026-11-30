@@ -54,7 +54,11 @@ All notable changes to MetaTrader 5 Modern Style are recorded here. The format f
 - **The order sound**: a short chime and the words "Order filled" when an order is executed (a market
   order filled or a pending order triggered), from the ticket, the EA's panel or MetaTrader 5. The
   speaker on the ticket turns it off and on; a right-click picks the chime, the words or both.
-  Nothing is downloaded: the chime is made in the page, the words come from the voices of Windows.
+  Nothing is downloaded: the chime is made in the page, the words come from the voices of Windows
+  (a woman's English voice when there is one).
+- **Your own order sound**: right-click the ticket's speaker, then **Your own sound file...**, and
+  pick a short sound on your PC; it plays on every fill, made a little cleaner (silence cut off, hum
+  and hiss filtered out, the level evened out). It is kept with the screen's saved files.
 - **Long position** and **Short position** each have their own button. A tool's templates are in a
   **Templates** dropdown; the one picked (or the one just saved) is what the tool draws with from
   then on, so a "150 150" is one click away.

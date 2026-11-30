@@ -172,6 +172,14 @@ short chime and says "Order filled", wherever it was sent from: this ticket, the
 MetaTrader 5. The speaker on the ticket's top bar turns it off and on; right-click it for the chime
 only, the words only, or both. The words come from the voices of Windows: nothing is downloaded.
 
+**Your own order sound.** Right-click the speaker, then **Your own sound file...**, and pick a short
+sound on your PC (MP3, WAV, OGG or M4A, or a short MP4: its sound; 3 MB at most, the first 6 seconds
+play). It is made a little cleaner as it is loaded: the silence before and after cut off, hum and
+hiss filtered out, the noise between the sounds turned down, the level evened out, a soft start and
+end. It plays on every fill from then on; **Remove your sound** in the same menu goes back to the
+chime. The file is kept with the screen's saved files (`%APPDATA%\InnaChart\order-sound.json`)
+and goes nowhere else.
+
 The ticket shows **DEMO** or **REAL** for the account, and why it cannot send when something stops
 it (Algo Trading off, MetaTrader 5 not connected). Every order, change and close is written to the
 EA's log, `MQL5\Files\ActionInna\log.txt`.

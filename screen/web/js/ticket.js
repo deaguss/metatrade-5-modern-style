@@ -4,7 +4,7 @@
 // Confirm on a fresh preview. Open trades are changed and closed through cards that do the same: a
 // preview from MT5, then Confirm.
 import { el, esc, dragBy, toast, confirmBox, menuBelow } from './ui.js';
-import { orderFilled, setSound, SOUND_MODES } from './sound.js';
+import { orderFilled, setSound, SOUND_MODES, ownSoundProblem, setOwnSound, ownSoundName } from './sound.js';
 import { icon } from './icons.js';
 import { formatPrice, clamp, debounce } from './util.js';
 import { tfLabel } from './timeframes.js';
@@ -114,18 +114,24 @@ export class Ticket {
       this.paintSound();
       if (this.o.layout.sound) orderFilled();   // what an order executed sounds like
     });
-    // a right-click: the chime, the words "Order filled", or both
+    // a right-click: the chime, the words "Order filled", both, or a sound file of the trader's own
     this.$.snd.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      const now = SOUND_MODES[this.o.layout.soundMode] ? this.o.layout.soundMode : 'both';
-      menuBelow([{ title: 'When an order is executed' }].concat(Object.keys(SOUND_MODES).map((k) => ({ label: SOUND_MODES[k], check: k === now, action: () => {
-        this.o.layout.soundMode = k;
-        this.o.layout.sound = true;
-        this.o.save();
-        this.paintSound();
-        orderFilled();
-      } }))), this.$.snd);
+      const own = ownSoundName();
+      const saved = this.o.layout.soundMode;
+      const now = saved === 'own' && own ? 'own' : SOUND_MODES[saved] ? saved : 'both';
+      const items = [{ title: 'When an order is executed' }].concat(Object.keys(SOUND_MODES).map((k) => ({ label: SOUND_MODES[k], check: k === now, action: () => this.useSound(k) })));
+      if (own) items.push({ label: 'Your sound: ' + (own.length > 34 ? own.slice(0, 31) + '...' : own), check: now === 'own', action: () => this.useSound('own') });
+      items.push({ sep: true }, { label: own ? 'Pick another sound file...' : 'Your own sound file...', hint: 'MP3, WAV, M4A', action: () => this.pickOwnSound() });
+      if (own) items.push({ label: 'Remove your sound', action: () => this.removeOwnSound() });
+      menuBelow(items, this.$.snd);
     });
+    if (this.o.store) {
+      this.o.store.getOr('order-sound.json', null).then((s) => {
+        this.ownSaved = s;
+        return setOwnSound(s);
+      }).then(() => this.paintSound());
+    }
     tk.querySelectorAll('.tk-side').forEach((b) => b.addEventListener('click', () => this.choose(Number(b.dataset.side))));
     this.$.xbtn.addEventListener('click', () => this.cancel());
     this.$.cbtn.addEventListener('click', () => this.confirm());
@@ -186,13 +192,62 @@ export class Ticket {
     this.applyLayout();
   }
 
+  // The sound of an order executed, from now on: k is one of SOUND_MODES or 'own'.
+  useSound(k) {
+    this.o.layout.soundMode = k;
+    this.o.layout.sound = true;
+    this.o.save();
+    this.paintSound();
+    orderFilled();   // what it sounds like
+  }
+
+  // The trader picks a sound file (the file picker of Windows); it is kept with the screen's saved
+  // files, so it plays on every fill from then on.
+  pickOwnSound() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'audio/*,.mp3,.wav,.ogg,.m4a,.aac,.mp4';
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0];
+      if (file) this.takeOwnSound(file).catch((e) => toast(e.message));
+    });
+    input.click();
+  }
+
+  async takeOwnSound(file) {
+    const problem = ownSoundProblem(file);
+    if (problem) return toast(problem);
+    const url = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(new Error('That file could not be read.'));
+      r.readAsDataURL(file);
+    });
+    const saved = { version: 1, name: file.name, data: url.slice(url.indexOf(',') + 1) };
+    if (!(await setOwnSound(saved))) {
+      await setOwnSound(this.ownSaved || null);   // the sound from before stays
+      return toast('That file has no sound this screen can play: pick an MP3, WAV, OGG or M4A file.');
+    }
+    this.ownSaved = saved;
+    if (this.o.store) await this.o.store.put('order-sound.json', saved);
+    this.useSound('own');
+    toast('Your sound plays when an order is executed.');
+  }
+
+  async removeOwnSound() {
+    this.ownSaved = null;
+    await setOwnSound(null);
+    if (this.o.store) await this.o.store.put('order-sound.json', null).catch((e) => toast(e.message));
+    this.useSound('both');
+  }
+
   // The order sound (an order executed): on unless the trader turned it off.
   paintSound() {
     const on = this.o.layout.sound !== false;
     setSound(on, this.o.layout.soundMode);
     if (!this.$ || !this.$.snd) return;
     this.$.snd.innerHTML = icon(on ? 'sound' : 'mute', 16);
-    this.$.snd.title = on ? 'Order sound: on, when an order is executed (click to turn it off; right-click: the chime, "Order filled" or both)' : 'Order sound: off (click to turn it on)';
+    this.$.snd.title = on ? 'Order sound: on, when an order is executed (click to turn it off; right-click: the chime, "Order filled", both or your own sound file)' : 'Order sound: off (click to turn it on)';
   }
 
   dockX() {
