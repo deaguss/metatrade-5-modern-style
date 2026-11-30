@@ -58,3 +58,45 @@ function Test-Junction([string]$Path) {
 function Remove-Junction([string]$Path) {
     cmd /c rmdir "$Path" | Out-Null
 }
+
+# InnaChart starting with Windows: a task at sign-in for this Windows user, which Windows starts at
+# once. A program on the Run list waits its turn after sign-in (a minute or two on a PC with many
+# startup programs), so MetaTrader 5 often opened first, without its screen. The Run list is the
+# fallback when the task cannot be made.
+$InnaChartRunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$InnaChartTask = 'InnaChart'
+
+function Set-InnaChartStartup([string]$Exe) {
+    try {
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $action = New-ScheduledTaskAction -Execute $Exe
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+        $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+        Register-ScheduledTask -TaskName $InnaChartTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
+        Remove-ItemProperty -Path $InnaChartRunKey -Name InnaChart -ErrorAction SilentlyContinue
+        return 'task'
+    }
+    catch {
+        Set-ItemProperty -Path $InnaChartRunKey -Name InnaChart -Value ('"' + $Exe + '"')
+        return 'run'
+    }
+}
+
+function Test-InnaChartStartup {
+    if (Get-ScheduledTask -TaskName $InnaChartTask -ErrorAction SilentlyContinue) { return $true }
+    return [bool](Get-ItemProperty -Path $InnaChartRunKey -Name InnaChart -ErrorAction SilentlyContinue)
+}
+
+function Remove-InnaChartStartup {
+    $removed = $false
+    if (Get-ScheduledTask -TaskName $InnaChartTask -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $InnaChartTask -Confirm:$false
+        $removed = $true
+    }
+    if (Get-ItemProperty -Path $InnaChartRunKey -Name InnaChart -ErrorAction SilentlyContinue) {
+        Remove-ItemProperty -Path $InnaChartRunKey -Name InnaChart
+        $removed = $true
+    }
+    return $removed
+}

@@ -25,7 +25,6 @@ $ErrorActionPreference = 'Stop'
 $Parts = @('Experts\ActionInna', 'Include\ActionInna', 'Scripts\ActionInna', 'Include\InnaChart', 'Services\InnaChart')
 
 $ScreenApp = Join-Path $env:LOCALAPPDATA 'InnaChart'
-$RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 
 $terminals = @(Get-Terminals)
 $found = @()
@@ -51,8 +50,7 @@ if (-not $Yes) {
     }
 }
 Get-Process -Name InnaChart -ErrorAction SilentlyContinue | Stop-Process -Force
-if (Get-ItemProperty -Path $RunKey -Name InnaChart -ErrorAction SilentlyContinue) {
-    Remove-ItemProperty -Path $RunKey -Name InnaChart
+if (Remove-InnaChartStartup) {
     Write-Host '  InnaChart no longer starts with Windows'
 }
 Start-Sleep -Milliseconds 500

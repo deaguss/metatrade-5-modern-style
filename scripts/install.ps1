@@ -152,15 +152,15 @@ if (-not $NoScreen) {
     }
     if ($built) {
         Say "  installed in $app" 'Green'
-        $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-        $start = $StartWithWindows -or [bool](Get-ItemProperty -Path $runKey -Name InnaChart -ErrorAction SilentlyContinue)
+        $start = $StartWithWindows -or (Test-InnaChartStartup)
         if (-not $start) {
             $answer = Read-Host '  Start InnaChart with Windows, so it opens with MetaTrader 5? (Y/n)'
             $start = ($answer -eq '' -or $answer -match '^[Yy]')
         }
         if ($start) {
-            Set-ItemProperty -Path $runKey -Name InnaChart -Value ('"' + $exe + '"')
-            Say '  starts with Windows' 'Green'
+            $how = Set-InnaChartStartup $exe
+            if ($how -eq 'task') { Say '  starts as soon as you sign in to Windows' 'Green' }
+            else { Say '  starts with Windows (after the other startup programs)' 'Green' }
         }
         Start-Process -FilePath $exe
         Say '  running: its icon is in the taskbar corner, by the clock' 'Green'
