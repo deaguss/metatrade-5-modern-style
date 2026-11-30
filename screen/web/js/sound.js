@@ -1,9 +1,12 @@
-// The sound of an order executed, made in the page with Web Audio: nothing is downloaded and there
-// is no file to load. Two bright notes, a fifth apart.
+// The sound of an order executed: a chime made in the page with Web Audio (two bright notes, a fifth
+// apart) and the words "Order filled" from the voices that come with Windows (the browser's speech).
+// Nothing is downloaded and there is no file to load.
 
 let ctx = null;
 let master = null;
 let enabled = true;
+let mode = 'both';   // 'chime', 'voice' or 'both'
+export const SOUND_MODES = { chime: 'The chime', voice: 'The words "Order filled"', both: 'The chime, then "Order filled"' };
 
 function audio() {
   if (!ctx) {
@@ -58,8 +61,34 @@ export function play(name) {
   }
 }
 
-export function setSound(on) {
+export function setSound(on, how) {
   enabled = !!on;
+  if (SOUND_MODES[how]) mode = how;
+}
+
+// Words in English, in a Windows voice for English when there is one.
+function say(text) {
+  const s = typeof window !== 'undefined' ? window.speechSynthesis : null;
+  if (!s || typeof SpeechSynthesisUtterance === 'undefined') return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    const voices = s.getVoices();
+    u.voice = voices.find((v) => /^en-US/i.test(v.lang)) || voices.find((v) => /^en/i.test(v.lang)) || null;
+    u.lang = u.voice ? u.voice.lang : 'en-US';
+    u.rate = 1.05;
+    u.volume = 0.9;
+    s.cancel();   // two fills at once: say it once
+    s.speak(u);
+  } catch (e) {
+    // no words this time; trading goes on
+  }
+}
+
+// An order executed: the chime, the words, or both, as the trader chose.
+export function orderFilled() {
+  if (!enabled) return;
+  if (mode !== 'voice') play('fill');
+  if (mode !== 'chime') setTimeout(() => say('Order filled'), mode === 'both' ? 350 : 0);
 }
 
 export function soundOn() {

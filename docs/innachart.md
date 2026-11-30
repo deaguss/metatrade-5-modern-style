@@ -168,8 +168,9 @@ the mouse is on its line (a click on its label keeps them):
   on a pending order removes it after you say yes.
 
 **The order sound.** An order executed (a market order filled, or a pending order triggered) plays a
-short chime, wherever it was sent from: this ticket, the EA's panel or MetaTrader 5. The speaker on
-the ticket's top bar turns it off and on.
+short chime and says "Order filled", wherever it was sent from: this ticket, the EA's panel or
+MetaTrader 5. The speaker on the ticket's top bar turns it off and on; right-click it for the chime
+only, the words only, or both. The words come from the voices of Windows: nothing is downloaded.
 
 The ticket shows **DEMO** or **REAL** for the account, and why it cannot send when something stops
 it (Algo Trading off, MetaTrader 5 not connected). Every order, change and close is written to the

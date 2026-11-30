@@ -51,9 +51,10 @@ All notable changes to MetaTrader 5 Modern Style are recorded here. The format f
   MetaTrader 5 has loaded yesterday's bar, instead of "-".
 - Open trades sit over a faint red zone (entry to stop loss) and a faint green one (entry to take
   profit), like a long or short position drawing.
-- **The order sound**: a short chime when an order is executed (a market order filled or a pending
-  order triggered), from the ticket, the EA's panel or MetaTrader 5. The speaker on the ticket turns
-  it off and on. It is made in the page: nothing is downloaded.
+- **The order sound**: a short chime and the words "Order filled" when an order is executed (a market
+  order filled or a pending order triggered), from the ticket, the EA's panel or MetaTrader 5. The
+  speaker on the ticket turns it off and on; a right-click picks the chime, the words or both.
+  Nothing is downloaded: the chime is made in the page, the words come from the voices of Windows.
 - **Long position** and **Short position** each have their own button. A tool's templates are in a
   **Templates** dropdown; the one picked (or the one just saved) is what the tool draws with from
   then on, so a "150 150" is one click away.

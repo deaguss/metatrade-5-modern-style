@@ -3,8 +3,8 @@
 // target, the money at each), shows it on the chart, and sends it only when the trader presses
 // Confirm on a fresh preview. Open trades are changed and closed through cards that do the same: a
 // preview from MT5, then Confirm.
-import { el, esc, dragBy, toast, confirmBox } from './ui.js';
-import { play, setSound } from './sound.js';
+import { el, esc, dragBy, toast, confirmBox, menuBelow } from './ui.js';
+import { orderFilled, setSound, SOUND_MODES } from './sound.js';
 import { icon } from './icons.js';
 import { formatPrice, clamp, debounce } from './util.js';
 import { tfLabel } from './timeframes.js';
@@ -112,7 +112,19 @@ export class Ticket {
       this.o.layout.sound = this.o.layout.sound === false;
       this.o.save();
       this.paintSound();
-      if (this.o.layout.sound) play('fill');   // what a fill sounds like
+      if (this.o.layout.sound) orderFilled();   // what an order executed sounds like
+    });
+    // a right-click: the chime, the words "Order filled", or both
+    this.$.snd.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const now = SOUND_MODES[this.o.layout.soundMode] ? this.o.layout.soundMode : 'both';
+      menuBelow([{ title: 'When an order is executed' }].concat(Object.keys(SOUND_MODES).map((k) => ({ label: SOUND_MODES[k], check: k === now, action: () => {
+        this.o.layout.soundMode = k;
+        this.o.layout.sound = true;
+        this.o.save();
+        this.paintSound();
+        orderFilled();
+      } }))), this.$.snd);
     });
     tk.querySelectorAll('.tk-side').forEach((b) => b.addEventListener('click', () => this.choose(Number(b.dataset.side))));
     this.$.xbtn.addEventListener('click', () => this.cancel());
@@ -177,10 +189,10 @@ export class Ticket {
   // The order sound (an order executed): on unless the trader turned it off.
   paintSound() {
     const on = this.o.layout.sound !== false;
-    setSound(on);
+    setSound(on, this.o.layout.soundMode);
     if (!this.$ || !this.$.snd) return;
     this.$.snd.innerHTML = icon(on ? 'sound' : 'mute', 16);
-    this.$.snd.title = on ? 'Order sound: on, when an order is executed (click to turn it off)' : 'Order sound: off (click to turn it on)';
+    this.$.snd.title = on ? 'Order sound: on, when an order is executed (click to turn it off; right-click: the chime, "Order filled" or both)' : 'Order sound: off (click to turn it on)';
   }
 
   dockX() {

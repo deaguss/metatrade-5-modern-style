@@ -12,7 +12,7 @@ import { clamp, clone, debounce, drawingsFile, formatPrice, merge, withAlpha } f
 import { icon } from './icons.js';
 import { Watchlist } from './watchlist.js';
 import { Ticket } from './ticket.js';
-import { play } from './sound.js';
+import { orderFilled } from './sound.js';
 import { tradeEvents, soundFor } from './ticketcore.js';
 import { TradeLayer } from './tradelayer.js';
 import { el, esc, menu, menuBelow, popupBelow, closePopups, colorPicker, dialog, formTab, prompt, confirmBox, toast, dragBy, linePreview } from './ui.js';
@@ -1315,7 +1315,7 @@ if (feed) {
     // the order sound when an order is executed, from any place (this ticket, the EA's panel, MT5)
     const sound = ticket ? soundFor(tradeEvents(ticket.trades, m)) : '';
     if (ticket) ticket.onTrades(m);
-    if (sound) play(sound);
+    if (sound === 'fill') orderFilled();
     invalidateAll();
   });
   feed.on('feed', () => {
