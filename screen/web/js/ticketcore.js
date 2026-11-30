@@ -150,6 +150,36 @@ export function pendingEntry(side, bid, ask, offsetPips, pipSize, digits) {
   return Number((side > 0 ? ask - off : bid + off).toFixed(digits));
 }
 
+// What changed between two of the EA's trades messages, for the order sounds: a position opened (a
+// market order filled, or a pending order triggered: MT5 gives the position the order's ticket), a
+// pending order placed, a position closed (all of it, or part) with its last profit. Nothing comes
+// of the first message (no list before it), so opening the screen is silent.
+export function tradeEvents(before, after) {
+  if (!before || !Array.isArray(before.list) || !after || !Array.isArray(after.list)) return [];
+  const was = new Map(before.list.map((t) => [t.ticket, t]));
+  const now = new Set(after.list.map((t) => t.ticket));
+  const out = [];
+  for (const t of after.list) {
+    const p = was.get(t.ticket);
+    if (t.kind === 'position' && (!p || p.kind !== 'position')) out.push({ kind: 'filled', ticket: t.ticket, symbol: t.symbol });
+    else if (t.kind === 'order' && !p) out.push({ kind: 'placed', ticket: t.ticket, symbol: t.symbol });
+    else if (t.kind === 'position' && p && t.lots < p.lots - 1e-9) {
+      out.push({ kind: 'closed', ticket: t.ticket, symbol: t.symbol, partial: true, profit: p.lots > 0 ? (p.profit * (p.lots - t.lots)) / p.lots : 0 });
+    }
+  }
+  for (const p of before.list) {
+    if (now.has(p.ticket) || p.kind !== 'position') continue;   // a pending order gone: removed or expired
+    out.push({ kind: 'closed', ticket: p.ticket, symbol: p.symbol, partial: false, profit: Number(p.profit) || 0 });
+  }
+  return out;
+}
+
+// The sound for what happened at once: an order executed (a position opened) rings; closes and
+// pending orders placed or removed stay silent. '' for nothing.
+export function soundFor(events) {
+  return events.some((e) => e.kind === 'filled') ? 'fill' : '';
+}
+
 // The trades of one symbol as the chart draws them.
 export function tradesOf(trades, symbol) {
   const list = trades && Array.isArray(trades.list) ? trades.list : [];

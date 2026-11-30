@@ -4,6 +4,7 @@
 // Confirm on a fresh preview. Open trades are changed and closed through cards that do the same: a
 // preview from MT5, then Confirm.
 import { el, esc, dragBy, toast, confirmBox } from './ui.js';
+import { play, setSound } from './sound.js';
 import { icon } from './icons.js';
 import { formatPrice, clamp, debounce } from './util.js';
 import { tfLabel } from './timeframes.js';
@@ -64,6 +65,7 @@ export class Ticket {
     tk.innerHTML =
       '<div class="tk-head" title="Drag to move it; double-click to dock it at the right">' +
       '<span class="tk-grip">' + icon('grip', 14) + '</span><span class="tk-sym"></span><span class="tk-sub"></span><span class="grow"></span><span class="tk-acct"></span>' +
+      '<button type="button" class="icon-btn tk-snd"></button>' +
       '<button type="button" class="icon-btn tk-dock" title="Dock at the right edge, or float"></button>' +
       '<button type="button" class="icon-btn tk-fold" title="Fold or unfold"></button>' +
       '<button type="button" class="icon-btn tk-close" title="Hide the ticket (the Trade button shows it again)">' + icon('close', 16) + '</button></div>' +
@@ -105,6 +107,13 @@ export class Ticket {
       if (!e.target.closest('button')) this.toggleDock();
     });
     this.$.dock.addEventListener('click', () => this.toggleDock());
+    this.$.snd = tk.querySelector('.tk-snd');
+    this.$.snd.addEventListener('click', () => {
+      this.o.layout.sound = this.o.layout.sound === false;
+      this.o.save();
+      this.paintSound();
+      if (this.o.layout.sound) play('fill');   // what a fill sounds like
+    });
     tk.querySelectorAll('.tk-side').forEach((b) => b.addEventListener('click', () => this.choose(Number(b.dataset.side))));
     this.$.xbtn.addEventListener('click', () => this.cancel());
     this.$.cbtn.addEventListener('click', () => this.confirm());
@@ -144,6 +153,7 @@ export class Ticket {
 
   // Shows the ticket as the saved layout says (nothing is saved: the layout may still be loading).
   applyLayout() {
+    this.paintSound();
     const on = this.o.layout.ticket !== false;
     const base = this.o.layout.ticketRiskBase;
     if (base === 'equity' || base === 'balance') this.form.riskBase = base;
@@ -162,6 +172,15 @@ export class Ticket {
       this.closeCard();
     }
     this.applyLayout();
+  }
+
+  // The order sound (an order executed): on unless the trader turned it off.
+  paintSound() {
+    const on = this.o.layout.sound !== false;
+    setSound(on);
+    if (!this.$ || !this.$.snd) return;
+    this.$.snd.innerHTML = icon(on ? 'sound' : 'mute', 16);
+    this.$.snd.title = on ? 'Order sound: on, when an order is executed (click to turn it off)' : 'Order sound: off (click to turn it on)';
   }
 
   dockX() {

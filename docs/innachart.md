@@ -167,6 +167,10 @@ the mouse is on its line (a click on its label keeps them):
 - the **x** on a position closes it, all of it or the lots you type, after **Confirm close**; the **x**
   on a pending order removes it after you say yes.
 
+**The order sound.** An order executed (a market order filled, or a pending order triggered) plays a
+short chime, wherever it was sent from: this ticket, the EA's panel or MetaTrader 5. The speaker on
+the ticket's top bar turns it off and on.
+
 The ticket shows **DEMO** or **REAL** for the account, and why it cannot send when something stops
 it (Algo Trading off, MetaTrader 5 not connected). Every order, change and close is written to the
 EA's log, `MQL5\Files\ActionInna\log.txt`.

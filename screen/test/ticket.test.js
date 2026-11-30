@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formMemory, fromMemory, defaultForm, previewRequest, confirmState, FRESH_MS, TYPE_HOLD_MS, stepLevel, stepRisk, pendingEntry, tradesOf, changeRequest, money, nextUnit, pipsText, slipText } from '../web/js/ticketcore.js';
+import { tradeEvents, soundFor, formMemory, fromMemory, defaultForm, previewRequest, confirmState, FRESH_MS, TYPE_HOLD_MS, stepLevel, stepRisk, pendingEntry, tradesOf, changeRequest, money, nextUnit, pipsText, slipText } from '../web/js/ticketcore.js';
 
 const SETTINGS = { presets: [1, 1.5, 2], riskBase: 'equity', defaultSLPips: 20, defaultTPMode: 'r', defaultTPValue: 2, pendingOffsetPips: 10 };
 
@@ -94,6 +94,23 @@ test('each symbol keeps its own stop, target and risk', () => {
   assert.deepEqual(fromMemory({ slMode: 'pips', slValue: 20, tpMode: 'feet', tpValue: 3, riskMode: 'money', riskValue: -5 }), { slMode: 'pips', slValue: 20 }, 'only what is usable');
   assert.equal(fromMemory(null), null);
   assert.equal(fromMemory({ slMode: 'pips', slValue: 0 }), null, 'nothing usable: nothing');
+});
+
+test('the order sound: an order executed rings, nothing else', () => {
+  const pos = (ticket, lots, profit) => ({ ticket, symbol: 'XAUUSD', kind: 'position', lots, profit });
+  const ord = (ticket) => ({ ticket, symbol: 'XAUUSD', kind: 'order', lots: 0.5, profit: 0 });
+  assert.deepEqual(tradeEvents(null, { list: [pos(1, 1, 5)] }), [], 'the first message is silent');
+  assert.equal(soundFor(tradeEvents({ list: [] }, { list: [pos(1, 1, 0)] })), 'fill', 'a market order filled');
+  assert.equal(soundFor(tradeEvents({ list: [ord(2)] }, { list: [pos(2, 0.5, 0)] })), 'fill', 'a pending order triggered');
+  assert.equal(soundFor(tradeEvents({ list: [] }, { list: [ord(3)] })), '', 'a pending order placed: silent');
+  assert.equal(soundFor(tradeEvents({ list: [ord(3)] }, { list: [] })), '', 'a pending order removed: silent');
+  assert.equal(soundFor(tradeEvents({ list: [pos(1, 1, 120)] }, { list: [] })), '', 'closed at the target: silent');
+  assert.equal(soundFor(tradeEvents({ list: [pos(1, 1, -80)] }, { list: [] })), '', 'closed at the stop: silent');
+  const part = tradeEvents({ list: [pos(1, 1, 100)] }, { list: [pos(1, 0.4, 40)] });
+  assert.equal(part.length, 1);
+  assert.ok(part[0].partial && Math.abs(part[0].profit - 60) < 1e-9, 'a part closed: its share of the profit');
+  assert.equal(soundFor(tradeEvents({ list: [pos(1, 1, 50)] }, { list: [pos(4, 1, 0)] })), 'fill', 'one closed and one opened at once: the fill rings');
+  assert.equal(soundFor(tradeEvents({ list: [pos(1, 1, 5)] }, { list: [pos(1, 1, 7)] })), '', 'only the profit moved: silent');
 });
 
 test('a pending order starts its offset away, on the limit side', () => {

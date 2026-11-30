@@ -362,7 +362,7 @@ sealed class Glue
         Native.RECT r;
         Native.GetWindowRect(sc.Mdi, out r);
         string args = "--app=\"" + urlFor(sc.Pid) + "\" --user-data-dir=\"" + profileDir + "\" --no-first-run --no-default-browser-check" +
-            " --disable-features=Translate --hide-crash-restore-bubble" +
+            " --disable-features=Translate --hide-crash-restore-bubble --autoplay-policy=no-user-gesture-required" +
             " --window-position=" + r.L + "," + r.T + " --window-size=" + Math.Max(r.W, 200) + "," + Math.Max(r.H, 200);
         try
         {
