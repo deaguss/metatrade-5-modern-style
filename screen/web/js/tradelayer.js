@@ -84,8 +84,8 @@ export class TradeLayer {
   }
 
   draw(c) {
-    // Open positions show in full. A pending order shows its entry line and price only until the
-    // mouse is on it (or its label was clicked): then its label, stop and target show too.
+    // Open positions show in full. A pending order shows its lines and prices (entry, stop, target);
+    // its labels and zone show while the mouse is on it (or after a click on its label).
     let hover = 0;
     if (c.mouse) {
       const chip = this.hitChip(c.mouse.x, c.mouse.y);
@@ -151,7 +151,6 @@ export class TradeLayer {
       parts.push({ t: 'x', fg: '#b2b5be', bg: COL.chip, bd: COL.edge });
       if (!tr.position && !tr.locked) this.lines.push({ y: ye, kind: 'trade', which: 'open', trade: tr });
       c.priceTags.push({ y: ye, text: fmt(lvl('open')), bg: tr.position ? COL.entry : COL.buy });
-      if (!shown) continue;   // a pending order out of focus: its line and price only
       for (const which of ['sl', 'tp']) {
         const p = lvl(which);
         if (!(p > 0)) continue;
@@ -159,12 +158,14 @@ export class TradeLayer {
         const y = this.level(c, p, color, true);
         c.priceTags.push({ y, text: fmt(p), bg: color });
         if (!tr.locked) this.lines.push({ y, kind: 'trade', which, trade: tr });
+        if (!shown) continue;   // a pending order out of focus: its lines and prices, no labels
         // the money there from MT5; the price while the line is being changed (the card has the money)
         const m = tr[which + 'Money'];
         const money = Number.isFinite(m) && !moved(which) && !moved('open');
         const up = money ? m >= 0 : which === 'tp';
         this.row(c, X, y, [{ t: which.toUpperCase(), bg: color }, { t: money ? cash(m) : fmt(p), fg: up ? '#22ab94' : '#ff6b76', bg: COL.chip, bd: color }]);
       }
+      if (!shown) continue;
       // the entry's chips last: over the stop's and target's when the lines are close, x on top
       const r = this.row(c, X, ye, parts);
       const x = r[r.length - 1];
