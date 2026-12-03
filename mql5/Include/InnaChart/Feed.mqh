@@ -15,6 +15,7 @@
 #define IC_MAX_BARS      5000      // bars in one history reply
 #define IC_QUOTE_MS      250       // a symbol's quote at most this often
 #define IC_HISTORY_WAIT  15000     // ms to wait for history MT5 is still downloading
+#define IC_HISTORY_GRACE 800       // ms to wait for MT5 to finish a download when it has some bars already
 #define IC_MAX_WATCH     16        // charts kept live at once
 #define IC_MAX_QUOTES    200       // symbols whose quotes are sent
 #define IC_MAX_PENDING   32        // history requests waiting at once
@@ -214,6 +215,7 @@ public:
    long              before;
    int               count;
    ulong             deadline;
+   ulong             grace;
    ulong             nextTry;
   };
 
@@ -327,8 +329,9 @@ private:
       m_pipe.Send(s + "]}");
      }
 
-   //--- History: answered when MT5 has the bars; while it downloads them, tried again until
-   //--- IC_HISTORY_WAIT has passed.
+   //--- History: answered as soon as MT5 has the bars asked for. While MT5 still downloads more, the
+   //--- bars it has go after a short grace ("synced":false, and not "done" before IC_HISTORY_WAIT),
+   //--- and the screen asks again later; with no bars at all, tried again until IC_HISTORY_WAIT.
    void              AddHistory(const CIcJsonIn &j)
      {
       if(ArraySize(m_pending) >= IC_MAX_PENDING)
@@ -355,6 +358,7 @@ private:
          return;
         }
       p.deadline = GetTickCount64() + IC_HISTORY_WAIT;
+      p.grace = GetTickCount64() + IC_HISTORY_GRACE;
       p.nextTry = 0;
       int n = ArraySize(m_pending);
       ArrayResize(m_pending, n + 1);
@@ -371,17 +375,23 @@ private:
       long first = SeriesInfoInteger(p.sym, p.tf, SERIES_FIRSTDATE);
       MqlRates r[];
       int got = -1;
+      bool none = false;   // MT5 has every bar, and none before the asked time
       ResetLastError();
       if(p.before > 0)
         {
          if(synced && first > 0 && p.before <= first)
-            got = 0;   // nothing older
+           {
+            got = 0;
+            none = true;
+           }
          else
             got = CopyRates(p.sym, p.tf, (datetime)(p.before - 1), p.count, r);
         }
       else
          got = CopyRates(p.sym, p.tf, 0, p.count, r);
-      if((got <= 0 || !synced) && now < p.deadline)
+      if(got <= 0 && !none && now < p.deadline)
+         return false;
+      if(got > 0 && got < p.count && !synced && now < p.grace)
          return false;
       if(got <= 0 && !synced)
         {
@@ -394,7 +404,8 @@ private:
       int digits = (int)SymbolInfoInteger(p.sym, SYMBOL_DIGITS);
       string s = "{\"t\":\"bars\",\"id\":" + IntegerToString(p.id) + ",\"sym\":" + IcJsonQuote(p.sym) +
                  ",\"tf\":" + IcJsonQuote(p.tfName) + ",\"digits\":" + IntegerToString(digits) +
-                 ",\"done\":" + (got < p.count ? "true" : "false") + ",\"bars\":[";
+                 ",\"done\":" + ((synced || now >= p.deadline) && got < p.count ? "true" : "false") +
+                 ",\"synced\":" + (synced ? "true" : "false") + ",\"bars\":[";
       int k = 0;
       for(int i = 0; i < got; i++)
         {
