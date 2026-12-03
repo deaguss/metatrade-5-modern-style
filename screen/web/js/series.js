@@ -12,6 +12,7 @@ export class Series {
     this.digits = digits;
     this.bars = [];
     this.done = false;   // no older bars to ask for
+    this.rev = 0;        // counts the changes, for what is worked out from the bars (indicators)
   }
 
   get length() {
@@ -25,6 +26,25 @@ export class Series {
   setHistory(rows, done) {
     this.bars = rows.map(rowToBar);
     this.done = !!done;
+    this.rev++;
+  }
+
+  // Newer bars from MT5 over the ones held: from the first row's time on they replace what is held,
+  // older bars stay. 'merged', or 'replaced' when the rows do not reach the bars held (a gap MT5 did
+  // not fill): then the rows alone, and older bars can be asked for again.
+  merge(rows) {
+    if (!rows.length) return 'merged';
+    const first = rows[0][0];
+    const last = this.last;
+    if (!last || first > last.t) {
+      this.setHistory(rows, false);
+      return 'replaced';
+    }
+    const k = this.find(first);
+    const cut = k < 0 ? 0 : this.bars[k].t === first ? k : k + 1;
+    this.bars = this.bars.slice(0, cut).concat(rows.map(rowToBar));
+    this.rev++;
+    return 'merged';
   }
 
   // Older bars in front; rows at or after the first bar already held are left out. Returns how
@@ -34,6 +54,7 @@ export class Series {
     const older = rows.filter((r) => r[0] < first).map(rowToBar);
     this.bars = older.concat(this.bars);
     if (done || older.length === 0) this.done = true;
+    if (older.length) this.rev++;
     return older.length;
   }
 
@@ -41,6 +62,7 @@ export class Series {
   // finished. Returns 'update', 'append', 'old' or 'ignored'.
   live(row) {
     const bar = rowToBar(row);
+    this.rev++;
     const n = this.bars.length;
     if (n === 0) {
       this.bars.push(bar);

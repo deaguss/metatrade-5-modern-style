@@ -2,6 +2,7 @@
 // and the network indicator together.
 import { Chart, CURSORS } from './chart.js';
 import { Series } from './series.js';
+import { BarCache, barsToAsk } from './barcache.js';
 import { Feed } from './feed.js';
 import { Store } from './store.js';
 import { TOOLS, GROUPS } from './tools.js';
@@ -334,6 +335,11 @@ function renderTop() {
   tfBox.innerHTML = '';
   for (const id of app.layout.favorites) {
     const b = tbButton(esc(tfLabel(id)), id, () => setTimeframe(id), 'tf-btn' + (app.layout.tf === id ? ' on' : ''));
+    let wait = 0;
+    b.addEventListener('pointerenter', () => {
+      wait = setTimeout(() => prefetch(app.layout.symbol, id), 150);
+    });
+    b.addEventListener('pointerleave', () => clearTimeout(wait));
     tfBox.appendChild(b);
   }
   undoBtn.disabled = !D.undoStack.length;
@@ -1188,7 +1194,23 @@ function openNet() {
 
 // ---- loading a chart --------------------------------------------------------------------------
 
-async function loadChart(symbol, tf, p = active) {
+// The charts left a moment ago, kept in the page: going back to one shows its bars at once, and only
+// the bars since are asked of MT5.
+const barCache = new BarCache(24);
+const HISTORY = 3000;   // bars asked for when a chart opens
+const digitsOf = (symbol) => (app.symbols.find((x) => x.name === symbol) || { digits: 2 }).digits;
+
+// A chart's newest bars from MT5.
+const historyOf = (symbol, tf, count = HISTORY) => feed.request({ t: 'history', sym: symbol, tf, before: 0, count }, 30000);
+
+// A chart's bars, asked again while the first answer is on its way (a timeframe button the mouse
+// rested on, then clicked): the same answer.
+function askHistory(symbol, tf) {
+  return barCache.once(symbol, tf, () => historyOf(symbol, tf));
+}
+
+// fresh: every bar asked of MT5 again (MT5 linked again), not the kept ones.
+async function loadChart(symbol, tf, p = active, fresh = false) {
   if (!symbol || !isTimeframe(tf) || !panes.includes(p)) return;
   if (p.D.pending || p.D.drag) p.D.cancel();
   const token = ++p.token;
@@ -1206,10 +1228,25 @@ async function loadChart(symbol, tf, p = active) {
   c.tf = tf;
   c.bid = NaN;
   c.ask = NaN;
-  const series = new Series(symbol, tf, (app.symbols.find((x) => x.name === symbol) || { digits: 2 }).digits);
+  // The bars on screen are kept for a quick way back; this chart's kept bars (if any) show at once.
+  const old = c.series;
+  if (old && old.length && (old.symbol !== symbol || old.tf !== tf)) barCache.put(old);
+  const kept = fresh ? null : barCache.take(symbol, tf);
+  const since = kept ? kept.last.t : 0;   // before a live bar is added to them
+  const series = kept || new Series(symbol, tf, digitsOf(symbol));
   c.message = 'Loading ' + symbol + ' ' + tfLabel(tf) + '...';
   c.setSeries(series);
   c.message = 'Loading ' + symbol + ' ' + tfLabel(tf) + '...';
+  p.hover = null;
+  renderLegend(p);
+  paintCorner(p);
+  // MT5 is asked now, while the drawings are read: kept bars need only the newest.
+  const history = !feed ? null : kept ? historyOf(symbol, tf, barsToAsk(kept, c.serverNow, HISTORY)) : askHistory(symbol, tf);
+  if (history) {
+    history.catch(() => {});   // read below, unless this chart moved on first
+    watchAll();
+    subscribeQuotes();
+  }
   if (p.D.owner !== symbol) {
     // Nothing of the last symbol's may be saved under this one, nor anything over this symbol's
     // file before it was read. Another chart of the symbol has its drawings already.
@@ -1229,26 +1266,77 @@ async function loadChart(symbol, tf, p = active) {
         if (token !== p.token) return;
         toast('Could not read the drawings of ' + symbol + ': ' + e.message + '. New drawings are not saved until it can be read.', 6000);
       }
+      c.invalidate();
     }
   }
-  if (!feed) return;
-  watchAll();
-  subscribeQuotes();
+  if (!history) return;
   try {
-    const r = await feed.request({ t: 'history', sym: symbol, tf, before: 0, count: 3000 }, 30000);
+    const r = await history;
     if (token !== p.token) return;
-    series.digits = r.digits;
-    series.setHistory(r.bars, r.done);
-    c.setSeries(series);
-    p.hover = null;
-    renderLegend(p);
-    paintCorner(p);
+    showHistory(p, series, r, since);
   } catch (e) {
     if (token !== p.token) return;
-    c.message = 'Could not load ' + symbol + ' ' + tfLabel(tf) + ':\n' + e.message;
-    c.invalidate();
+    if (!kept) {
+      c.message = 'Could not load ' + symbol + ' ' + tfLabel(tf) + ':\n' + e.message;
+      c.invalidate();
+    }
   }
   refreshSpec(p);
+}
+
+// MT5's answer on a chart. since: the time of the last bar the chart had (0: none). When the answer
+// reaches back to it, its bars replace the chart's from there on; when it does not (more bars missed
+// than were asked for), every bar is the answer's. While MT5 is still downloading the chart
+// ("synced": false) the bars it has show, or the chart keeps its own, and it is asked again in a few
+// seconds. The view stays on the same bars, or as far from the newest one as it was.
+function showHistory(p, series, r, since, tries = 0) {
+  const c = p.chart;
+  const rows = r.bars;
+  const n = series.length;
+  const following = c.atEnd;
+  const gap = c.view.right - (n - 1);
+  series.digits = r.digits;
+  let same = true;   // the bars held keep their places
+  if (!rows.length && n) {
+    // nothing new
+  } else if (since > 0 && rows[0][0] <= since && rows[rows.length - 1][0] >= since) series.merge(rows);
+  else if (since > 0 && r.synced === false) {
+    // MT5 has less than the chart: the chart's bars stay until it has them all
+  } else {
+    series.setHistory(rows, r.done);
+    same = false;
+  }
+  if (!n) c.setSeries(series);
+  else {
+    c.setSeries(series, true);
+    if (following || !same) c.view.right = series.length - 1 + gap;
+  }
+  if (p.hover === null) renderLegend(p);
+  paintCorner(p);
+  if (r.synced !== false || tries >= 5) return;
+  const token = p.token;
+  setTimeout(async () => {
+    if (token !== p.token || c.series !== series) return;
+    try {
+      const again = await historyOf(series.symbol, series.tf);
+      if (token === p.token && c.series === series) showHistory(p, series, again, series.length ? series.last.t : 0, tries + 1);
+    } catch (e) {
+      // MT5 linked again loads every chart
+    }
+  }, 3000);
+}
+
+// The bars of a timeframe the mouse rests on, asked for before the click and kept: the click shows
+// them at once.
+function prefetch(symbol, tf) {
+  const shown = (q) => q.symbol === symbol && q.tf === tf;
+  if (!feed || !feed.feedOn || !symbol || barCache.has(symbol, tf) || panes.some(shown)) return;
+  askHistory(symbol, tf).then((r) => {
+    if (r.synced === false || barCache.has(symbol, tf) || panes.some(shown)) return;
+    const s = new Series(symbol, tf, r.digits);
+    s.setHistory(r.bars, r.done);
+    barCache.put(s);
+  }, () => {});
 }
 
 async function refreshSpec(p = active) {
@@ -1285,7 +1373,7 @@ async function loadMore(p) {
 
 // Every chart that has a symbol, loaded again (MT5 linked again, or the page started).
 function loadAll() {
-  for (const q of panes) if (q.symbol) loadChart(q.symbol, q.tf, q);
+  for (const q of panes) if (q.symbol) loadChart(q.symbol, q.tf, q, true);
 }
 
 function setTimeframe(tf) {
