@@ -1,5 +1,6 @@
-// Templates: named chart styles and named drawing settings per tool, and which ones new charts and
-// drawings start from. Saved as templates.json; a file in the same format can be imported.
+// Templates: named chart styles and named drawing settings per tool, which ones new charts and
+// drawings start from, and each tool's own default style (styles). Saved as templates.json; a file in
+// the same format can be imported.
 import { TOOLS } from './tools.js';
 import { DEFAULT_STYLE } from './style.js';
 import { clone, merge } from './util.js';
@@ -10,7 +11,7 @@ export const FORMAT = 'innachart-templates';
 const OLD_FORMATS = ['modern-screen-templates'];
 
 export function emptyTemplates() {
-  return { format: FORMAT, version: 1, chart: {}, tools: {}, defaults: { chart: null, tools: {} } };
+  return { format: FORMAT, version: 1, chart: {}, tools: {}, defaults: { chart: null, tools: {} }, styles: {} };
 }
 
 // A templates object read from a file, checked: unknown tools and bad entries are left out.
@@ -39,6 +40,12 @@ export function readTemplates(data) {
       } else skipped++;
     }
   }
+  for (const [type, st] of Object.entries(data.styles || {})) {
+    if (TOOLS[type] && st && typeof st === 'object' && !Array.isArray(st)) {
+      out.styles[type] = merge(TOOLS[type].defaults, st);
+      count++;
+    } else skipped++;
+  }
   const d = data.defaults || {};
   if (typeof d.chart === 'string' && out.chart[d.chart]) out.defaults.chart = d.chart;
   for (const [type, name] of Object.entries(d.tools || {})) if (out.tools[type] && out.tools[type][name]) out.defaults.tools[type] = name;
@@ -52,14 +59,16 @@ export function mergeTemplates(a, b) {
   for (const [type, list] of Object.entries(b.tools)) out.tools[type] = { ...(out.tools[type] || {}), ...clone(list) };
   if (b.defaults.chart) out.defaults.chart = b.defaults.chart;
   Object.assign(out.defaults.tools, b.defaults.tools);
+  out.styles = { ...(out.styles || {}), ...clone(b.styles || {}) };
   return out;
 }
 
-// The settings a new drawing of a type starts with: its default template, else the tool's own.
+// The settings a new drawing of a type starts with: the template picked for it, else the tool's
+// default style (as the trader saved it), else the tool's own.
 export function toolStart(templates, type) {
   const name = templates.defaults.tools[type];
   const t = name && templates.tools[type] && templates.tools[type][name];
-  return clone(t || TOOLS[type].defaults);
+  return clone(t || (templates.styles && templates.styles[type]) || TOOLS[type].defaults);
 }
 
 export function chartStart(templates) {

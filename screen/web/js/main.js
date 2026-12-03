@@ -530,7 +530,7 @@ function menuNear(b, items) {
 }
 
 // A group's tools (each with the template its new drawings start from), then each tool's templates
-// in a dropdown of their own, and saving the selected drawing as a new one.
+// in a dropdown of their own, saving the selected drawing as a new one, and each tool's default style.
 function groupMenu(g) {
   const items = [];
   for (const t of g.tools) {
@@ -547,7 +547,57 @@ function groupMenu(g) {
       action: () => menuNear(groupBtns.get(g.id), templateChoices(g, t)) });
   }
   if (canSave) items.push({ label: 'Save the selected one as a template...', icon: 'template', action: () => saveToolTemplate(sel) });
+  items.push({ sep: true });
+  if (g.tools.length === 1) items.push({ label: 'Default style...', icon: 'gear', action: () => openDefaultStyle(g.tools[0]) });
+  else {
+    items.push({ label: 'Default style', icon: 'gear', hint: '\u25be', action: () => menuNear(groupBtns.get(g.id), [{ title: 'The default style of' }]
+      .concat(g.tools.map((t) => ({ label: TOOLS[t].name + (app.templates.styles[t] ? '  \u00b7  your own' : ''), icon: t, action: () => openDefaultStyle(t) })))) });
+  }
   return items;
+}
+
+// A tool's default style: what its new drawings start from when no template is picked for it. Its
+// settings, without what belongs to one drawing (the prices); a position's distances instead.
+function openDefaultStyle(type) {
+  const tool = TOOLS[type];
+  const work = clone(app.templates.styles[type] || tool.defaults);
+  const get = (path) => getPath(work, path);
+  const set = (path, v) => setPath(work, path, v);
+  const tabs = tool.fields.map((t) => {
+    let rows = t.rows.filter((r) => !r.fields.some((f) => f.path.startsWith('@')));
+    if (tool.side && t.tab === 'Inputs') {
+      rows = rows.concat([
+        { label: 'Stop distance (in price, 0: from the screen)', fields: [{ path: 'stopDistance', type: 'number', min: 0 }] },
+        { label: 'Target distance (in price, 0: from the screen)', fields: [{ path: 'targetDistance', type: 'number', min: 0 }] },
+      ]);
+    }
+    return { name: t.tab, rows };
+  }).filter((t) => t.rows.length).map((t) => ({ name: t.name, body: formTab(t.rows, get, set, { digits: chart.digits }) }));
+  const reset = el('button', 'btn', 'Back to the original');
+  reset.type = 'button';
+  reset.title = 'New drawings start from the original style of the tool again';
+  reset.disabled = !app.templates.styles[type];
+  const d = dialog({
+    title: 'Default style: ' + tool.name, tabs, footerLeft: reset, width: 460,
+    onOk: () => setDefaultStyle(type, work),
+  });
+  reset.addEventListener('click', () => {
+    d.close(false);
+    setDefaultStyle(type, null);
+  });
+}
+
+// New drawings of a type start from style (null: the tool's original). A new style also puts away the
+// template picked for the tool, which would win over it.
+async function setDefaultStyle(type, style) {
+  const name = TOOLS[type].name.toLowerCase();
+  const picked = style ? app.templates.defaults.tools[type] : null;
+  if (style) app.templates.styles[type] = clone(style);
+  else delete app.templates.styles[type];
+  if (picked) delete app.templates.defaults.tools[type];
+  await saveTemplates();
+  for (const b of groupBtns.values()) b.paint();
+  toast((style ? 'New ' + name + 's start from this style' : 'New ' + name + 's start from the original style') + (picked ? ' (no longer from the template "' + picked + '")' : ''), 3500);
 }
 
 // A tool's templates, to pick the one its new drawings start from (kept until another is picked).
@@ -555,7 +605,7 @@ function templateChoices(g, t) {
   const list = app.templates.tools[t] || {};
   const def = app.templates.defaults.tools[t];
   return [{ title: 'New ' + TOOLS[t].name.toLowerCase() + 's start from' },
-    { label: 'No template (the plain settings)', check: !def, action: () => useTemplate(g, t, null) }]
+    { label: 'No template (the default style)', check: !def, action: () => useTemplate(g, t, null) }]
     .concat(Object.keys(list).sort(byName).map((n) => ({ label: n, check: n === def, action: () => useTemplate(g, t, n) })));
 }
 
@@ -694,6 +744,7 @@ function drawingMenu(it, x, y) {
     { label: 'Send to back', action: () => D.toBack(it.id) },
     { sep: true },
     { label: 'Save as a template...', icon: 'template', action: () => saveToolTemplate(it) },
+    { label: 'Use as the default style', action: () => setDefaultStyle(it.type, D.templateOf(it)) },
     { sep: true },
     { label: 'Remove', icon: 'trash', hint: 'Delete', danger: true, action: () => D.remove(it.id) },
   ]).map((m) => (m.action ? { ...m, action: () => {
@@ -720,8 +771,9 @@ function templateMenu(it, anchor) {
     items.push({ label: 'New drawings start from...', action: () => chooseToolDefault(it.type) });
     items.push({ label: 'Remove a template...', action: () => removeToolTemplate(it.type) });
   }
-  items.push({ label: 'Back to the plain settings', action: () => {
-    D.applyStyle(it.id, TOOLS[it.type].defaults);
+  items.push({ label: 'Use as the default style', action: () => setDefaultStyle(it.type, D.templateOf(it)) });
+  items.push({ label: 'Back to the default style', action: () => {
+    D.applyStyle(it.id, app.templates.styles[it.type] || TOOLS[it.type].defaults);
     chart.invalidate();
   } });
   menuBelow(items, anchor);
@@ -742,7 +794,7 @@ function chooseToolDefault(type) {
   const names = Object.keys(app.templates.tools[type] || {});
   const def = app.templates.defaults.tools[type];
   const r = renderFtbAnchor();
-  menu([{ title: 'New ' + TOOLS[type].name.toLowerCase() + 's start from' }, { label: 'The plain settings', check: !def, action: () => setToolDefault(type, null) }]
+  menu([{ title: 'New ' + TOOLS[type].name.toLowerCase() + 's start from' }, { label: 'The default style', check: !def, action: () => setToolDefault(type, null) }]
     .concat(names.map((n) => ({ label: n, check: n === def, action: () => setToolDefault(type, n) }))), r.x, r.y);
 }
 
