@@ -62,16 +62,37 @@ export function alphaOf(color) {
   return c ? c.a : 1;
 }
 
-// Black or white, whichever reads better on bg.
-export function textOn(bg) {
-  const c = parseColor(bg);
-  if (!c) return '#ffffff';
+// A colour's relative luminance (WCAG 2.x), its alpha left out.
+function luminance(c) {
   const lin = (v) => {
     v /= 255;
     return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
   };
-  const lum = 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
-  return lum > 0.4 ? '#000000' : '#ffffff';
+  return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+}
+
+// Black or white, whichever reads better on bg.
+export function textOn(bg) {
+  const c = parseColor(bg);
+  if (!c) return '#ffffff';
+  return luminance(c) > 0.4 ? '#000000' : '#ffffff';
+}
+
+// A colour as text on the backgrounds bgs: the colour itself when it reads on each (4.5:1), else moved
+// towards white (on a dark first background) or black until it does. A line's own colour, readable.
+export function legibleOn(color, ...bgs) {
+  const c = parseColor(color);
+  const lums = bgs.map(parseColor).filter(Boolean).map(luminance);
+  if (!c || !lums.length) return color;
+  const to = lums[0] < 0.18 ? 255 : 0;
+  const reads = (x) => lums.every((lb) => (Math.max(luminance(x), lb) + 0.05) / (Math.min(luminance(x), lb) + 0.05) >= 4.5);
+  let x = c;
+  for (let k = 0; k <= 20; k++) {
+    const mix = (v) => Math.round(v + (to - v) * (k / 20));
+    x = { r: mix(c.r), g: mix(c.g), b: mix(c.b), a: 1 };
+    if (reads(x)) break;
+  }
+  return toCss(x);
 }
 
 // The store file of a symbol's drawings: "XAUUSD.m" -> "drawings.xauusd_m.json".

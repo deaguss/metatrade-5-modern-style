@@ -1,4 +1,5 @@
-// The chart: one canvas with the bars, grid, scales, crosshair and drawings, and the mouse on it.
+// The chart: one canvas with the bars, grid, scales, crosshair, drawings and indicators (on the bars,
+// or in panes under them, on the same time scale), and the mouse on it.
 // It draws on the next animation frame after anything changed, and only the bars on screen.
 import { View, priceTicks, stepDigits } from './scale.js';
 import { timeLabels, crosshairTime, countdown, tfSeconds } from './timeframes.js';
@@ -6,6 +7,7 @@ import { formatPrice, withAlpha, textOn, clamp, pipSize } from './util.js';
 import { DEFAULT_STYLE, FONT, dash } from './style.js';
 import { Drawings } from './drawings.js';
 import { setPixelRatio } from './tools.js';
+import { Studies, valueText } from './studies.js';
 import { pressTarget } from './pointer.js';
 
 const TIME_H = 28;
@@ -26,6 +28,9 @@ export class Chart {
     this.g = this.canvas.getContext('2d', { alpha: false });
     this.view = new View();
     this.drawings = new Drawings();
+    this.studies = new Studies();
+    this.subPanes = [];    // the indicators' panes under the bars: {study, top, h, scale}
+    this.timeY = 0;        // where the time scale begins
     this.cursorNow = '';
     this.layers = [];      // the ticket's lines, drawn after the drawings (what a press grabs: pressTarget)
     this.layer = null;     // the layer a press went to
@@ -54,6 +59,10 @@ export class Chart {
     this.onOpenSettings = () => {};
     this.onContextMenu = () => {};
     this.onViewChange = () => {};
+    this.onStudyMenu = () => {};       // (study, clientX, clientY): a right-click on an indicator
+    this.onStudySettings = () => {};   // (study): a double-click on one
+    this.onStudiesChange = () => {};   // a pane resized
+    this.onLayout = () => {};          // the panes moved (the page places their legends)
 
     // The canvas is sized in the screen's own pixels (125% display scale and the like included), so
     // a 1 px line is one pixel of the screen and nothing is drawn between two pixels (blurred).
@@ -136,7 +145,30 @@ export class Chart {
     const sample = this.series && this.series.length ? formatPrice(this.series.last.h * 1.2, this.digits) : '0000.00';
     this.axisW = Math.max(56, Math.ceil(this.g.measureText(sample).width) + 22);
     this.view.w = this.W - this.axisW;
-    this.view.h = this.H - TIME_H;
+    // The indicators' panes take the bottom of the plot, each its own height (or a fifth of the
+    // plot); the bars keep at least a third.
+    const plotH = this.H - TIME_H;
+    const list = this.studies.panes;
+    const want = list.map((s) => (s.height > 0 ? s.height : Math.round(clamp(plotH * 0.2, 60, 150))));
+    const room = Math.max(0, plotH - Math.max(60, plotH / 3));
+    const total = want.reduce((a, h) => a + h, 0);
+    const k = total > room ? room / total : 1;
+    const hs = want.map((h) => Math.max(24, Math.floor(h * k)));
+    this.view.h = Math.max(24, plotH - hs.reduce((a, h) => a + h, 0));
+    let top = this.view.h;
+    this.subPanes = list.map((study, i) => {
+      const P = { study, top, h: hs[i], scale: null };
+      top += hs[i];
+      return P;
+    });
+    this.timeY = Math.max(plotH, top);
+    this.onLayout();
+  }
+
+  // The indicators changed (added, removed, moved or resized): the panes are laid out again.
+  studiesChanged() {
+    this.layout();
+    this.dirty = true;
   }
 
   // ---- data -----------------------------------------------------------------------------------
@@ -253,7 +285,12 @@ export class Chart {
     v.limit(s.length);
     const [i0, i1] = v.visible();
     if (v.auto) {
-      const r = s.range(i0, i1);
+      let r = s.range(i0, i1);
+      // the overlays' lines in view too (bands, clouds)
+      for (const study of this.studies.overlays) {
+        const q = r && this.studies.rangeOf(study, s, i0, i1);
+        if (q) r = { lo: Math.min(r.lo, q.lo), hi: Math.max(r.hi, q.hi) };
+      }
       if (r) v.fit(r.lo, r.hi, st.margins.top / 100, st.margins.bottom / 100);
     }
     const ticks = priceTicks(v.top, v.bottom, v.h, 34);
@@ -267,13 +304,15 @@ export class Chart {
     this.paintGrid(ticks, labels);
     if (st.watermark.show) this.paintWatermark();
     this.paintBars(i0, i1);
+    this.studies.drawOverlays(c, s, v, i0, i1);
     this.paintPriceLines();
     this.drawings.draw(c);
     for (const L of this.layers) L.draw(c);
     this.paintCrosshair();
     g.restore();
+    const panes = this.subPanes.map((P) => this.paintSubPane(P, i0, i1, labels, c));
 
-    this.paintPriceAxis(ticks, c.priceTags);
+    this.paintPriceAxis(ticks, c.priceTags, panes);
     this.paintTimeAxis(labels, c.timeTags);
     if (i0 < 30 && !s.done) this.onNeedHistory();
     const took = performance.now() - t0;
@@ -282,6 +321,58 @@ export class Chart {
     this.onFrame(took, sinceData);
     // What is under a still mouse moves too (live prices, zoom): the pointer follows.
     if (!this.mode && this.mouse) this.updateCursor();
+  }
+
+  // One indicator's pane: its own scale, grid, levels and lines, and the crosshair through it.
+  paintSubPane(P, i0, i1, labels, c) {
+    const g = this.g;
+    const v = this.view;
+    const st = this.style;
+    const sc = this.studies.paneScale(P.study, this.series, i0, i1, P.top, P.h);
+    P.scale = sc;
+    g.save();
+    g.beginPath();
+    g.rect(0, P.top, v.w, P.h);
+    g.clip();
+    if (st.grid.vert) {
+      g.strokeStyle = st.grid.color;
+      g.lineWidth = this.hair;
+      g.setLineDash([]);
+      g.beginPath();
+      for (const l of labels) {
+        const x = this.mid(v.xOf(l.i));
+        g.moveTo(x, P.top);
+        g.lineTo(x, P.top + P.h);
+      }
+      g.stroke();
+    }
+    const out = this.studies.drawPane(c, P.study, this.series, v, i0, i1, sc, st.grid.horz ? st.grid.color : null);
+    const m = this.mouse;
+    if (this.crossOn()) {
+      const ch = st.crosshair;
+      g.strokeStyle = ch.color;
+      g.lineWidth = Math.max(1, Math.round(ch.width * this.dpr)) / this.dpr;
+      g.setLineDash(dash(ch.style, 1));
+      g.beginPath();
+      const x = this.mid(v.xOf(Math.round(v.iOf(m.x))));
+      g.moveTo(x, P.top);
+      g.lineTo(x, P.top + P.h);
+      if (m.area === 'sub' && m.y >= P.top && m.y < P.top + P.h) {
+        g.moveTo(0, this.mid(m.y));
+        g.lineTo(v.w, this.mid(m.y));
+        out.cross = { y: m.y, text: valueText(sc.v(m.y), sc.hi - sc.lo) };
+      }
+      g.stroke();
+      g.setLineDash([]);
+    }
+    g.restore();
+    return { P, ...out };
+  }
+
+  // The crosshair shows while the mouse is on the bars or a pane, and not while the chart is dragged.
+  crossOn() {
+    const m = this.mouse;
+    return !!m && (m.area === 'plot' || m.area === 'sub') && this.mode !== 'pan' && this.mode !== 'divider';
   }
 
   paintBackground() {
@@ -456,7 +547,7 @@ export class Chart {
 
   paintCrosshair() {
     const m = this.mouse;
-    if (!m || m.area !== 'plot' || this.mode === 'pan') return;
+    if (!this.crossOn()) return;
     const g = this.g;
     const v = this.view;
     const ch = this.style.crosshair;
@@ -467,21 +558,24 @@ export class Chart {
     g.lineWidth = Math.max(1, Math.round(ch.width * this.dpr)) / this.dpr;
     g.setLineDash(dash(ch.style, 1));
     g.beginPath();
-    g.moveTo(0, y);
-    g.lineTo(v.w, y);
+    if (m.area === 'plot') {
+      g.moveTo(0, y);
+      g.lineTo(v.w, y);
+    }
     g.moveTo(x, 0);
     g.lineTo(x, v.h);
     g.stroke();
     g.setLineDash([]);
   }
 
-  tag(y, text, bg, fg, sub) {
+  // A label on the price scale at y; anywhere: for a pane's scale (clipped to the pane).
+  tag(y, text, bg, fg, sub, anywhere) {
     const g = this.g;
     const v = this.view;
     const fs = this.style.scales.fontSize;
     const h = sub ? fs * 2 + 10 : fs + 8;
     const top = Math.round(sub ? y - (fs + 8) / 2 : y - h / 2);
-    if (y < -h || y > v.h + h) return;
+    if (!anywhere && (y < -h || y > v.h + h)) return;
     g.fillStyle = bg;
     g.beginPath();
     if (g.roundRect) g.roundRect(v.w + 1, top, this.axisW - 2, h, 3);
@@ -494,7 +588,7 @@ export class Chart {
     if (sub) g.fillText(sub, v.w + 8, top + (fs + 8) / 2 + fs + 2.5);
   }
 
-  paintPriceAxis(ticks, tags) {
+  paintPriceAxis(ticks, tags, panes = []) {
     const g = this.g;
     const v = this.view;
     const st = this.style;
@@ -504,8 +598,13 @@ export class Chart {
     g.lineWidth = this.hair;
     g.beginPath();
     g.moveTo(this.mid(v.w), 0);
-    g.lineTo(this.mid(v.w), v.h);
+    g.lineTo(this.mid(v.w), this.timeY);
     g.stroke();
+    // the bars' scale stays beside the bars; each pane has its own
+    g.save();
+    g.beginPath();
+    g.rect(v.w, 0, this.axisW, v.h);
+    g.clip();
     const step = ticks.length > 1 ? ticks[1] - ticks[0] : 1;
     const digits = stepDigits(step, this.digits);
     g.font = st.scales.fontSize + 'px ' + FONT;
@@ -525,19 +624,46 @@ export class Chart {
     }
     const m = this.mouse;
     if (m && m.area === 'plot' && this.mode !== 'pan') this.tag(m.y, formatPrice(v.pOf(m.y), this.digits), '#363a45', '#ffffff');
+    g.restore();
+    for (const pane of panes) {
+      const P = pane.P;
+      g.save();
+      g.beginPath();
+      g.rect(v.w, P.top, this.axisW, P.h);
+      g.clip();
+      g.font = st.scales.fontSize + 'px ' + FONT;
+      g.fillStyle = st.scales.text;
+      g.textBaseline = 'middle';
+      for (const t of pane.ticks) g.fillText(t.text, v.w + 8, t.y);
+      for (const t of pane.tags) this.tag(t.y, t.text, t.bg, null, null, true);
+      if (pane.cross) this.tag(pane.cross.y, pane.cross.text, '#363a45', '#ffffff', null, true);
+      g.restore();
+    }
+    // a line between the bars and each pane, across the scale too
+    if (panes.length) {
+      g.strokeStyle = st.scales.line;
+      g.lineWidth = this.hair;
+      g.beginPath();
+      for (const { P } of panes) {
+        g.moveTo(0, this.mid(P.top));
+        g.lineTo(this.W, this.mid(P.top));
+      }
+      g.stroke();
+    }
   }
 
   paintTimeAxis(labels, tags) {
     const g = this.g;
     const v = this.view;
     const st = this.style;
+    const ty = this.timeY;
     g.fillStyle = st.background.color;
-    g.fillRect(0, v.h, this.W, TIME_H);
+    g.fillRect(0, ty, this.W, TIME_H);
     g.strokeStyle = st.scales.line;
     g.lineWidth = this.hair;
     g.beginPath();
-    g.moveTo(0, this.mid(v.h));
-    g.lineTo(v.w, this.mid(v.h));
+    g.moveTo(0, this.mid(ty));
+    g.lineTo(v.w, this.mid(ty));
     g.stroke();
     g.font = st.scales.fontSize + 'px ' + FONT;
     g.textBaseline = 'middle';
@@ -547,7 +673,7 @@ export class Chart {
       if (x < 20 || x > v.w - 20) continue;
       g.fillStyle = st.scales.text;
       g.font = (l.major ? '700 ' : '') + st.scales.fontSize + 'px ' + FONT;
-      g.fillText(l.text, x, v.h + TIME_H / 2);
+      g.fillText(l.text, x, ty + TIME_H / 2);
     }
     const timeTag = (x, text, bg) => {
       g.font = st.scales.fontSize + 'px ' + FONT;
@@ -555,15 +681,15 @@ export class Chart {
       const left = clamp(x - w / 2, 0, v.w - w);
       g.fillStyle = bg;
       g.beginPath();
-      if (g.roundRect) g.roundRect(left, v.h + 4, w, TIME_H - 8, 3);
-      else g.rect(left, v.h + 4, w, TIME_H - 8);
+      if (g.roundRect) g.roundRect(left, ty + 4, w, TIME_H - 8, 3);
+      else g.rect(left, ty + 4, w, TIME_H - 8);
       g.fill();
       g.fillStyle = textOn(bg);
-      g.fillText(text, left + w / 2, v.h + TIME_H / 2);
+      g.fillText(text, left + w / 2, ty + TIME_H / 2);
     };
     for (const t of tags) timeTag(t.x, crosshairTime(t.t, this.tf), t.bg);
     const m = this.mouse;
-    if (m && m.area === 'plot' && this.mode !== 'pan') {
+    if (this.crossOn()) {
       const i = Math.round(v.iOf(m.x));
       timeTag(v.xOf(i), crosshairTime(this.series.timeAt(i), this.tf), '#363a45');
     }
@@ -572,9 +698,24 @@ export class Chart {
 
   // ---- the mouse ------------------------------------------------------------------------------
 
+  // What is at (x, y): the bars ('plot') and their price scale ('price'), an indicator's pane ('sub')
+  // and its scale ('subAxis'), the line above a pane ('divider', dragged to resize it), the time scale.
   areaAt(x, y) {
-    if (x >= this.view.w) return y < this.view.h ? 'price' : 'corner';
-    return y >= this.view.h ? 'time' : 'plot';
+    const v = this.view;
+    if (y >= this.timeY) return x >= v.w ? 'corner' : 'time';
+    if (this.dividerAt(y) >= 0) return 'divider';
+    if (y < v.h) return x >= v.w ? 'price' : 'plot';
+    return x >= v.w ? 'subAxis' : 'sub';
+  }
+
+  // The indicator pane at y, or null.
+  paneAt(y) {
+    return this.subPanes.find((P) => y >= P.top && y < P.top + P.h) || null;
+  }
+
+  // The pane whose top line is at y (a few pixels either way), or -1.
+  dividerAt(y) {
+    return this.subPanes.findIndex((P) => Math.abs(y - P.top) <= 3);
   }
 
   // The pointer shows what a press there would do (the press asks the same question: pressTarget),
@@ -590,16 +731,20 @@ export class Chart {
     else if (this.mode === 'layer') cur = this.layer && this.layer.drag ? 'ns-resize' : 'pointer';
     else if (this.mode === 'scaleP') cur = 'ns-resize';
     else if (this.mode === 'scaleT') cur = 'ew-resize';
+    else if (this.mode === 'divider') cur = 'row-resize';
     else if (m && this.series && this.series.length) {
       if (m.area === 'plot') {
-        const t = pressTarget(this.drawings, this.layers, this.context(), m.x, m.y);
+        const c = this.context();
+        const t = pressTarget(this.drawings, this.layers, c, m.x, m.y);
         if (t.kind === 'create') cur = CROSS;
         else if (t.kind === 'handle' || t.kind === 'chip' || t.kind === 'drawing') cur = 'pointer';
         else if (t.kind === 'line') cur = 'ns-resize';
         else cur = pointer;
         if (t.item) hover = t.item.id;
-      } else if (m.area === 'price') cur = 'ns-resize';
+      } else if (m.area === 'sub') cur = pointer;
+      else if (m.area === 'price') cur = 'ns-resize';
       else if (m.area === 'time') cur = 'ew-resize';
+      else if (m.area === 'divider') cur = 'row-resize';
     }
     if (!this.mode && this.drawings.hover !== hover) {
       this.drawings.hover = hover;
@@ -629,7 +774,7 @@ export class Chart {
       cv.setPointerCapture(e.pointerId);
       const v = this.view;
       this.mouse = { x, y, area };
-      this.press = { x, y, right: v.right, top: v.top, bottom: v.bottom, barW: v.barW, auto: v.auto };
+      this.press = { x, y, right: v.right, top: v.top, bottom: v.bottom, barW: v.barW, auto: v.auto, sub: area === 'sub' };
       if (area === 'plot') {
         // One question decides what the press grabs, the same one the pointer shows: a long or short
         // position drawn over an order's line moves the drawing, not the order.
@@ -640,9 +785,15 @@ export class Chart {
           this.mode = 'layer';
         } else if (this.drawings.down(ctx, x, y, t.item)) this.mode = 'draw';
         else this.mode = 'pan';
+      } else if (area === 'sub') this.mode = 'pan';
+      else if (area === 'divider') {
+        this.mode = 'divider';
+        this.press.k = this.dividerAt(y);
+        this.press.heights = this.subPanes.map((P) => P.h);
+        this.press.mainH = v.h;
       } else if (area === 'price') this.mode = 'scaleP';
       else if (area === 'time') this.mode = 'scaleT';
-      if (!this.mode) this.press = null;
+      if (!this.mode) this.press = null;   // a pane's scale or the corner: nothing to drag
       this.updateCursor();
       this.dirty = true;
     });
@@ -655,8 +806,9 @@ export class Chart {
       else if (this.mode === 'draw' || (!this.mode && this.drawings.pending)) this.drawings.move(this.context(), x, y);
       else if (this.mode === 'pan') {
         v.right = p.right - (x - p.x) / v.barW;
-        if (Math.abs(y - p.y) > 6 || !v.auto) {
-          // Free movement: dragging up or down moves the prices too, and ends auto scale.
+        // Free movement on the bars: dragging up or down moves the prices too, and ends auto scale
+        // (in an indicator's pane only the time moves).
+        if (!p.sub && (Math.abs(y - p.y) > 6 || !v.auto)) {
           if (v.auto) {
             v.auto = false;
             p.top = v.top;
@@ -682,8 +834,9 @@ export class Chart {
         v.barW = clamp(p.barW * f, 1, 80);
         v.right = i + (v.w - keep) / v.barW;
         this.onViewChange();
-      }
-      if (this.mouse.area === 'plot' && this.series && this.series.length) this.onHover(Math.round(v.iOf(x)));
+      } else if (this.mode === 'divider') this.dragDivider(y - p.y);
+      const a = this.mouse.area;
+      if ((a === 'plot' || a === 'sub') && this.series && this.series.length) this.onHover(Math.round(v.iOf(x)));
       this.updateCursor();
       this.dirty = true;
     });
@@ -692,6 +845,7 @@ export class Chart {
       const { x, y } = pos(e);
       if (this.mode === 'draw') this.drawings.up(this.context(), x, y);
       if (this.mode === 'layer' && this.layer) this.layer.up(this.context(), x, y);
+      if (this.mode === 'divider') this.onStudiesChange();
       this.layer = null;
       this.mode = null;
       this.press = null;
@@ -725,9 +879,16 @@ export class Chart {
       const area = this.areaAt(x, y);
       if (area === 'price') this.view.auto = true;
       else if (area === 'time') this.resetTime();
-      else {
+      else if (area === 'sub') {
+        const P = this.paneAt(y);
+        if (P) this.onStudySettings(P.study);
+      } else if (area === 'plot') {
         const hit = this.drawings.dblclick(this.context(), x, y);
         if (hit && hit !== true) this.onOpenSettings(hit);
+        else if (!hit) {
+          const s = this.studies.hitOverlay(this.series, this.view, x, y);
+          if (s) this.onStudySettings(s);
+        }
       }
       this.dirty = true;
     });
@@ -739,11 +900,45 @@ export class Chart {
         this.dirty = true;
         return;
       }
-      const it = this.areaAt(x, y) === 'plot' ? this.drawings.hitItem(this.context(), x, y) : null;
+      const area = this.areaAt(x, y);
+      if (area === 'sub' || area === 'subAxis') {
+        const P = this.paneAt(y);
+        if (P) {
+          this.onStudyMenu(P.study, e.clientX, e.clientY);
+          return;
+        }
+      }
+      const it = area === 'plot' ? this.drawings.hitItem(this.context(), x, y) : null;
       if (it) this.drawings.select(it.id);
+      else if (area === 'plot') {
+        const s = this.studies.hitOverlay(this.series, this.view, x, y);
+        if (s) {
+          this.onStudyMenu(s, e.clientX, e.clientY);
+          return;
+        }
+      }
       this.onContextMenu(it, e.clientX, e.clientY);
       this.dirty = true;
     });
+  }
+
+  // The line above pane k dragged by dy: that pane and the one above it (the bars, for the first)
+  // share the move; each keeps a useful height.
+  dragDivider(dy) {
+    const p = this.press;
+    const k = p.k;
+    if (k < 0 || !this.subPanes[k]) return;
+    const MIN = 30;
+    const above = k === 0 ? p.mainH : p.heights[k - 1];
+    const minAbove = k === 0 ? Math.max(60, (this.H - TIME_H) / 3) : MIN;
+    const d = clamp(dy, minAbove - above, p.heights[k] - MIN);
+    this.subPanes[k].study.height = Math.round(p.heights[k] - d);
+    if (k > 0) this.subPanes[k - 1].study.height = Math.round(p.heights[k - 1] + d);
+    // the other panes keep the heights they have on screen
+    this.subPanes.forEach((P, j) => {
+      if (j !== k && j !== k - 1) P.study.height = p.heights[j];
+    });
+    this.layout();
   }
 
   resetTime() {

@@ -43,6 +43,7 @@ const I = {
   popout: '<rect x="3" y="7" width="13" height="13" rx="1.5"/><path d="M13 3h8v8M21 3l-9 9"/>',
   glue: '<rect x="3" y="3" width="18" height="18" rx="2"/><rect x="7" y="9" width="10" height="8" rx="1" fill="currentColor" fill-opacity=".3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  indicators: '<path d="M11 5.5a2.6 2.6 0 00-4.5 1.8V19M4 10.5h5.5"/><path d="M13.5 11l6.5 8M20 11l-6.5 8"/>',
   minus: '<path d="M5 12h14"/>',
   sound: '<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9.5a3.5 3.5 0 010 5M18 7a7 7 0 010 10"/>',
   mute: '<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',

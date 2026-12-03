@@ -1,5 +1,5 @@
-// InnaChart: wires the feed from MT5, the chart, the toolbars, the drawings, the templates
-// and the network indicator together.
+// InnaChart: wires the feed from MT5, the chart, the toolbars, the drawings, the indicators, the
+// templates and the network indicator together.
 import { Chart, CURSORS } from './chart.js';
 import { Series } from './series.js';
 import { BarCache, barsToAsk } from './barcache.js';
@@ -9,13 +9,14 @@ import { TOOLS, GROUPS } from './tools.js';
 import { CHART_FIELDS, CHART_TYPES, getPath, setPath } from './style.js';
 import { TIMEFRAMES, FAVORITES, tfLabel, isTimeframe, parseInterval, nextTimeframe } from './timeframes.js';
 import { emptyTemplates, readTemplates, mergeTemplates, toolStart, chartStart } from './templates.js';
-import { clamp, clone, debounce, drawingsFile, formatPrice, merge, withAlpha } from './util.js';
+import { clamp, clone, debounce, drawingsFile, formatPrice, legibleOn, merge, withAlpha } from './util.js';
 import { icon } from './icons.js';
 import { Watchlist } from './watchlist.js';
 import { Ticket } from './ticket.js';
 import { orderFilled } from './sound.js';
 import { tradeEvents, soundFor } from './ticketcore.js';
 import { TradeLayer } from './tradelayer.js';
+import { CATALOG, GROUPS as STUDY_GROUPS, STUDIES } from './indicators.js';
 import { el, esc, menu, menuBelow, popupBelow, closePopups, colorPicker, dialog, formTab, prompt, confirmBox, toast, dragBy, linePreview } from './ui.js';
 
 const params = new URLSearchParams(location.search);
@@ -97,8 +98,10 @@ let ready = false;          // the page is built: making a chart active updates 
 
 function makePane() {
   const p = { el: el('div', 'pane'), box: el('div', 'pane-chart'), legend: el('div', 'legend'), corner: el('div', 'corner'),
+    head: el('div', 'legend-head'), studyRows: el('div', 'study-rows'), paneLegends: el('div', 'pane-legends'),
     symbol: '', tf: app.layout.tf, token: 0, hover: null, loadingMore: false };
-  p.el.append(p.box, p.legend, p.corner);
+  p.legend.append(p.head, p.studyRows);
+  p.el.append(p.box, p.legend, p.paneLegends, p.corner);
   panesEl.appendChild(p.el);
   p.chart = new Chart(p.box);
   p.D = p.chart.drawings;
@@ -171,6 +174,7 @@ function setGrid(id) {
     const p = makePane();
     p.symbol = spec.symbol || '';
     p.tf = isTimeframe(spec.tf) ? spec.tf : app.layout.tf;
+    if (kept && kept.studies) loadStudies(p, kept.studies);
     if (ready && p.symbol && feed && feed.feedOn) loadChart(p.symbol, p.tf, p);
   }
   gridBtn.innerHTML = icon('g' + g.id, 20);
@@ -200,7 +204,7 @@ function dropPane(p) {
 function rememberPanes() {
   const kept = Array.isArray(app.layout.panes) ? app.layout.panes.slice(0, 4) : [];
   panes.forEach((q, i) => {
-    kept[i] = { symbol: q.symbol, tf: q.tf };
+    kept[i] = { symbol: q.symbol, tf: q.tf, studies: clone(q.chart.studies.list) };
   });
   app.layout.panes = kept;
   app.layout.active = Math.max(0, panes.indexOf(active));
@@ -257,6 +261,7 @@ const tfMore = tbButton(icon('chevron', 16), 'All timeframes', (e) => {
 const typeBtn = tbButton(icon('candles'), 'Chart type', (e) => {
   menuBelow(CHART_TYPES.map(([id, label]) => ({ label, check: chart.style.chartType === id, action: () => changeStyle('chartType', id) })), e.currentTarget);
 }, 'icon');
+const studyBtn = tbButton(icon('indicators') + '<span>Indicators</span>', 'Indicators: moving averages, bands, RSI, MACD and more (/)', () => openIndicators(), 'hide-label');
 const gridBtn = tbButton(icon('g1', 20), 'Split the screen: 1, 2, 3 or 4 charts (each its own symbol and timeframe)', (e) => {
   menuBelow([{ title: 'Charts on the screen' }].concat(GRIDS.map((g) => ({ label: g.label, icon: 'g' + g.id, check: app.layout.grid === g.id, action: () => setGrid(g.id) }))), e.currentTarget);
 }, 'icon');
@@ -317,7 +322,7 @@ const logo = el('img', 'logo');
 logo.src = 'img/logo.svg';
 logo.alt = 'InnaChart';
 logo.title = 'InnaChart';
-top.append(logo, symbolBtn, sep(), tfBox, tfMore, sep(), typeBtn, gridBtn, sep(), undoBtn, redoBtn, clearBtn, grow(), netBtn, sep(), tradeBtn, watchBtn, settingsBtn, windowBtn, hideBtn);
+top.append(logo, symbolBtn, sep(), tfBox, tfMore, sep(), typeBtn, studyBtn, gridBtn, sep(), undoBtn, redoBtn, clearBtn, grow(), netBtn, sep(), tradeBtn, watchBtn, settingsBtn, windowBtn, hideBtn);
 
 function paintWindowBtn() {
   const separate = !!(feed && feed.separate);
@@ -990,7 +995,8 @@ function renderLegend(p = active) {
     if (st.volume) o += '<span>Vol <b>' + b.v + '</b></span>';
     html += '<span class="ohlc">' + o + '</span>';
   }
-  p.legend.innerHTML = html;
+  p.head.innerHTML = html;
+  studyValues(p);
 }
 
 function renderLegends() {
@@ -1009,6 +1015,252 @@ function showNotice(title, text) {
 function paintCorner(p = active) {
   p.autoBtn.classList.toggle('on', p.chart.view.auto);
   p.latestBtn.hidden = p.chart.atEnd;
+}
+
+// ---- indicators -------------------------------------------------------------------------------
+
+// A chart's indicators as saved (or none), shown.
+function loadStudies(p, list) {
+  p.chart.studies.load(list || []);
+  p.chart.studiesChanged();
+  renderStudies(p);
+}
+
+// After an indicator was added, removed, changed or moved: shown, and kept with the chart.
+function studiesChanged(p) {
+  p.chart.studiesChanged();
+  renderStudies(p);
+  rememberPanes();
+  saveLayout();
+}
+
+// One indicator's row in a legend: its name and values at the bar under the mouse, and buttons to
+// hide it, open its settings, remove it, or more (a right-click on the row too).
+function studyRow(p, s) {
+  const row = el('div', 'study-row' + (s.hidden ? ' off' : ''));
+  row.dataset.id = s.id;
+  const name = el('span', 'name');
+  name.textContent = p.chart.studies.title(s);
+  const btns = el('span', 'btns');
+  const btn = (glyph, title, fn) => {
+    const b = el('button', 'icon-btn', icon(glyph, 16));
+    b.type = 'button';
+    b.title = title;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fn(e);
+    });
+    btns.appendChild(b);
+  };
+  btn(s.hidden ? 'eyeOff' : 'eye', s.hidden ? 'Show' : 'Hide', () => toggleStudy(p, s));
+  btn('gear', 'Settings', () => openStudySettings(p, s));
+  btn('close', 'Remove', () => removeStudy(p, s));
+  btn('more', 'More', (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    studyMenu(p, s, r.left, r.bottom + 4);
+  });
+  row.append(name, el('span', 'vals'), btns);
+  row.addEventListener('dblclick', () => openStudySettings(p, s));
+  row.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    studyMenu(p, s, e.clientX, e.clientY);
+  });
+  return row;
+}
+
+// The overlays' rows under the chart's legend, and each pane's row at its top.
+function renderStudies(p) {
+  const c = p.chart;
+  p.studyRows.innerHTML = '';
+  for (const s of c.studies.overlays) p.studyRows.appendChild(studyRow(p, s));
+  p.paneLegends.innerHTML = '';
+  for (const P of c.subPanes) p.paneLegends.appendChild(studyRow(p, P.study));
+  placeStudyLegends(p);
+  studyValues(p);
+}
+
+// The panes moved (resized, or the chart did): their rows and the corner buttons follow.
+function placeStudyLegends(p) {
+  const c = p.chart;
+  if (!p.paneLegends) return;
+  p.corner.style.bottom = Math.round(c.H - c.view.h + 6) + 'px';
+  const rows = [...p.paneLegends.children];
+  if (rows.length !== c.subPanes.length || rows.some((r, k) => r.dataset.id !== c.subPanes[k].study.id)) {
+    if (p.paneLegends.dataset.busy) return;
+    p.paneLegends.dataset.busy = '1';
+    renderStudies(p);
+    delete p.paneLegends.dataset.busy;
+    return;
+  }
+  c.subPanes.forEach((P, k) => {
+    rows[k].style.top = Math.round(P.top + 4) + 'px';
+  });
+}
+
+// Each indicator's values at the bar under the mouse (the last bar when the mouse is elsewhere).
+function studyValues(p) {
+  const c = p.chart;
+  const s = c.series;
+  if (!p.paneLegends) return;
+  const i = s && s.length ? (p.hover !== null && p.hover >= 0 && p.hover < s.length ? p.hover : s.length - 1) : -1;
+  for (const row of p.el.querySelectorAll('.study-row')) {
+    const st = c.studies.get(row.dataset.id);
+    const vals = row.querySelector('.vals');
+    if (!st || i < 0 || st.hidden) {
+      vals.innerHTML = '';
+      continue;
+    }
+    // on the chart, and on the row's background while the mouse is on it
+    const bg = c.style.background.color;
+    vals.innerHTML = c.studies.readout(st, s, i, (v) => formatPrice(v, s.digits))
+      .map((r) => '<b style="color:' + esc(legibleOn(r.color, bg, '#1e1e1e')) + '">' + esc(r.text) + '</b>').join('');
+  }
+}
+
+function toggleStudy(p, s) {
+  s.hidden = !s.hidden;
+  studiesChanged(p);
+}
+
+function removeStudy(p, s) {
+  p.chart.studies.remove(s.id);
+  studiesChanged(p);
+}
+
+function studyMenu(p, s, x, y) {
+  const c = p.chart;
+  const pane = !!STUDIES[s.type].pane;
+  const list = c.studies.panes;
+  const k = list.indexOf(s);
+  const items = [{ title: c.studies.title(s) },
+    { label: 'Settings...', icon: 'gear', action: () => openStudySettings(p, s) },
+    { label: s.hidden ? 'Show' : 'Hide', icon: s.hidden ? 'eye' : 'eyeOff', action: () => toggleStudy(p, s) }];
+  if (pane && list.length > 1) {
+    items.push({ sep: true });
+    items.push({ label: 'Move the pane up', disabled: k <= 0, action: () => c.studies.move(s.id, -1) && studiesChanged(p) });
+    items.push({ label: 'Move the pane down', disabled: k >= list.length - 1, action: () => c.studies.move(s.id, 1) && studiesChanged(p) });
+  }
+  if (pane && s.height > 0) items.push({ label: 'The pane\'s usual height', action: () => {
+    s.height = 0;
+    studiesChanged(p);
+  } });
+  items.push({ sep: true }, { label: 'Add another indicator...', icon: 'indicators', action: () => openIndicators(p) });
+  items.push({ sep: true }, { label: 'Remove', icon: 'trash', danger: true, action: () => removeStudy(p, s) });
+  menu(items, x, y);
+}
+
+// An indicator's settings: its inputs, and each line's colour, width and whether it shows. Changes
+// show at once; Cancel puts them back.
+function openStudySettings(p, s) {
+  const c = p.chart;
+  const def = STUDIES[s.type];
+  const before = clone({ params: s.params, look: s.look });
+  const apply = () => {
+    c.invalidate();
+    const row = p.el.querySelector('.study-row[data-id="' + s.id + '"] .name');
+    if (row) row.textContent = c.studies.title(s);
+    studyValues(p);
+  };
+  const tabs = [];
+  if (def.inputs.length) {
+    const rows = def.inputs.map((f) => ({ label: f.label, fields: [{ path: f.key, type: f.type, min: f.min, max: f.max, step: f.step, options: f.options }] }));
+    tabs.push({ name: 'Inputs', body: formTab(rows, (k) => s.params[k], (k, v) => {
+      s.params[k] = v;
+      apply();
+    }) });
+  }
+  const rows = def.plots.map((pl) => ({ label: pl.label, fields: [{ path: pl.key + '.show', type: 'check' }, { path: pl.key + '.color', type: 'color' }]
+    .concat(pl.kind === 'hist' ? [] : [{ path: pl.key + '.width', type: 'width' }]) }));
+  tabs.push({ name: 'Style', body: formTab(rows, (path) => getPath(s.look, path), (path, v) => {
+    setPath(s.look, path, v);
+    apply();
+  }) });
+  dialog({
+    title: def.name, tabs, width: 420,
+    onOk: () => studiesChanged(p),
+    onCancel: () => {
+      s.params = before.params;
+      s.look = before.look;
+      studiesChanged(p);
+    },
+  });
+}
+
+// The list of indicators, by kind, with a search. A click adds one to the chart and the list stays
+// open, to add more; Esc or a click beside it closes it.
+function openIndicators(p = active) {
+  closePopups();
+  const c = p.chart;
+  const shade = el('div', 'shade');
+  const box = el('div', 'dialog search studies-list');
+  box.innerHTML = '<div class="search-input">' + icon('search', 18) + '<input spellcheck="false" placeholder="Search indicators"></div><div class="search-list"></div>'
+    + '<div class="form-note studies-note">A click adds one to the chart (' + esc(p.symbol || 'the active chart') + '); add as many as you like. Esc closes.</div>';
+  shade.appendChild(box);
+  document.body.appendChild(shade);
+  const input = box.querySelector('input');
+  input.style.textTransform = 'none';
+  const list = box.querySelector('.search-list');
+  let results = [];
+  let sel = 0;
+  const close = () => {
+    shade.remove();
+    document.removeEventListener('keydown', keys, true);
+  };
+  const count = (entry) => c.studies.list.filter((s) => s.type === entry.type && Object.entries(entry.params).every(([k, v]) => s.params[k] === v)).length;
+  const add = (entry) => {
+    if (!entry) return;
+    c.studies.add(entry.type, entry.params);
+    studiesChanged(p);
+    paint();
+    toast(entry.name + ' added', 1500);
+  };
+  const paint = () => {
+    list.innerHTML = '';
+    let group = -1;
+    results.forEach((r, k) => {
+      if (r.group !== group) {
+        group = r.group;
+        list.appendChild(el('div', 'search-group', esc(STUDY_GROUPS[group])));
+      }
+      const n = count(r);
+      const row = el('div', 'search-row' + (k === sel ? ' on' : ''), '<b>' + esc(r.name) + '</b><span>' + (STUDIES[r.type].pane ? 'in a pane under the chart' : 'on the chart') + '</span><em>' + (n ? 'on the chart' + (n > 1 ? ' \u00d7' + n : '') : '') + '</em>');
+      row.addEventListener('click', () => {
+        sel = k;
+        add(r);
+      });
+      list.appendChild(row);
+    });
+    if (!results.length) list.innerHTML = '<div class="form-note" style="padding:10px">No indicator found</div>';
+  };
+  const search = () => {
+    const q = input.value.trim().toLowerCase();
+    results = CATALOG.filter((r) => !q || r.name.toLowerCase().includes(q) || STUDY_GROUPS[r.group].toLowerCase().includes(q))
+      .slice().sort((a, b) => a.group - b.group);
+    sel = 0;
+    paint();
+  };
+  const keys = (e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Enter') {
+      e.stopPropagation();
+      add(results[sel]);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sel = Math.max(0, Math.min(results.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1)));
+      paint();
+      const on = list.querySelector('.on');
+      if (on) on.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  document.addEventListener('keydown', keys, true);
+  shade.addEventListener('pointerdown', (e) => {
+    if (e.target === shade) close();
+  });
+  input.addEventListener('input', search);
+  input.focus();
+  search();
 }
 
 // ---- the order ticket -------------------------------------------------------------------------
@@ -1525,6 +1777,13 @@ function wirePane(p) {
   };
   c.onViewChange = () => paintCorner(p);
   c.onOpenSettings = (it) => openDrawingSettings(it);
+  c.onStudyMenu = (s, x, y) => studyMenu(p, s, x, y);
+  c.onStudySettings = (s) => openStudySettings(p, s);
+  c.onStudiesChange = () => {
+    rememberPanes();
+    saveLayout();
+  };
+  c.onLayout = () => placeStudyLegends(p);
   c.onContextMenu = (it, x, y) => {
     if (it) {
       menu(drawingMenu(it, x, y), x, y);
@@ -1536,6 +1795,12 @@ function wirePane(p) {
         c.view.auto = !c.view.auto;
         c.invalidate();
         paintCorner(p);
+      } },
+      { sep: true },
+      { label: 'Indicators...', icon: 'indicators', hint: '/', action: () => openIndicators(p) },
+      { label: 'Remove every indicator', disabled: !c.studies.list.length, action: () => {
+        c.studies.load([]);
+        studiesChanged(p);
       } },
       { sep: true },
       { label: 'Chart settings...', icon: 'gear', action: openChartSettings },
@@ -1645,6 +1910,9 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     chart.zoom(e.key === 'ArrowUp' ? 1.15 : 1 / 1.15);
     e.preventDefault();
+  } else if (e.key === '/') {
+    openIndicators();
+    e.preventDefault();
   } else if (/^[0-9]$/.test(e.key)) {
     typeInterval(e.key);
     e.preventDefault();
@@ -1674,6 +1942,7 @@ async function start() {
   const first = app.layout.panes[0] || {};
   active.symbol = first.symbol || '';
   active.tf = isTimeframe(first.tf) ? first.tf : app.layout.tf;
+  loadStudies(active, first.studies);
   chart.style = merge(chartStart(emptyTemplates()), app.layout.style || chartStart(app.templates));
   D.magnet = !!app.layout.magnet;
   D.stay = !!app.layout.stay;
