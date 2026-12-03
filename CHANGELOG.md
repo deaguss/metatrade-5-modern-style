@@ -20,6 +20,19 @@ All notable changes to MetaTrader 5 Modern Style are recorded here. The format f
   pending entry, or press x to close or remove, each through a card with MetaTrader 5's preview and
   a Confirm. The ActionInna EA does it all (EA version 1.40, new input **Serve InnaChart's order
   ticket**), with the same checks as its chart panel.
+- **Indicators.** The **Indicators** button at the top (or `/` on the chart) lists 22, by kind:
+  moving averages (simple, exponential, weighted, smoothed), Bollinger Bands, Keltner and Donchian
+  channels, VWAP, Supertrend, Parabolic SAR, Ichimoku, ADX and DMI, RSI, MACD, Stochastic,
+  Stochastic RSI, CCI, Williams %R, Momentum, ATR, Volume and OBV. Those on the price draw over the
+  bars; the others get a pane of their own under the chart, on the same time scale; drag the line
+  above a pane to make it taller or shorter. The legend shows each one's values under the mouse, with
+  buttons to hide it, open its settings (its inputs, each line's colour and width) or remove it;
+  right-click it, or its pane, for more. Each chart keeps its own, and they are remembered. They are
+  worked out in the page from the chart's bars, with the usual formulas.
+- **A tool's default style.** Right-click a drawing tool (or click its small arrow), then **Default
+  style...**: the settings its new drawings start from when no template is picked, a long or short
+  position's stop and target distances included. **Use as the default style** in a drawing's menu
+  takes them from that drawing; **Back to the original** in the dialog undoes it.
 
 ### Changed
 
@@ -31,9 +44,25 @@ All notable changes to MetaTrader 5 Modern Style are recorded here. The format f
   through it; its panel can be made wider or narrower by dragging its edge.
 - The drawing tools float over the chart in a bar you drag anywhere, as in the prototype (the chart
   gets the room the column on the left took); its last button docks them on the left again.
+- Changing the timeframe or the symbol is much quicker. A chart you were on a moment ago shows again
+  at once (its bars are kept in the page, and only the newest are asked of MetaTrader 5), the bars
+  and the drawings are fetched together, and a timeframe button the mouse rests on starts loading
+  before the click. With this version's InnaChart service, a timeframe MetaTrader 5 is still
+  downloading shows what it has after a moment, and the screen asks again for the rest, instead of
+  waiting up to 15 seconds for the download to end.
 
 ### Fixed
 
+- A long or short position drawn over an order's line moves when you press on it; before, the order's
+  line took the press. The same goes for the other drawings that cover an area (rectangles, triangles,
+  price ranges). An order's labels and buttons still come first, and its line is still dragged where
+  no such drawing covers it, even with a line drawn along it.
+- The mouse pointer shows what a press would do, everywhere on the chart: the hand over a drawing or
+  an order's label, the up-down arrows over a line you can drag or a pane's edge, the cross while a
+  tool is picked. It no longer keeps an old look after a drag, a zoom, a tool picked or the price
+  moving under a still mouse, and a drawing no longer stays highlighted after the mouse leaves.
+- Older bars at the very start of a symbol's history are answered at once by the InnaChart service,
+  instead of after 15 seconds.
 - Drawing and chart templates saved or exported before the rename to InnaChart are read again (they
   were left out, so a right-click on a tool showed no templates).
 - The ticket and the drawing toolbar no longer jump by the width of the toolbar and the height of

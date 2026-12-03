@@ -25,8 +25,10 @@ ticket that sits right on MetaTrader 5's own charts.
   chart can use it.
 - <img src="docs/images/innachart-logo.svg" alt="" height="20"> **InnaChart**. A roomy, modern chart that sits right on MetaTrader 5's
   chart area and opens with it, with MetaTrader 5's own candles, one chart or up to four: drawing
-  tools with a floating toolbar, long and short positions that work out your lots, your own drawing
-  and chart templates, and a network indicator in milliseconds. Trade from it too: its order ticket
+  tools with a floating toolbar, long and short positions that work out your lots, 22 indicators
+  (moving averages, Bollinger Bands, RSI, MACD, Ichimoku and more; `/` on the chart opens them), your
+  own drawing and chart templates and each tool's default style, and a network indicator in
+  milliseconds. Trade from it too: its order ticket
   goes through the ActionInna EA, with the same preview and Confirm. See
   [docs/innachart.md](docs/innachart.md).
 - **A tidy window layout**. A short guide to a clean MetaTrader 5 window, and to the drawing tools

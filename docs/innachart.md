@@ -38,7 +38,8 @@ From then on, opening MetaTrader 5 is enough: the service starts with it, and th
 | What | How |
 |---|---|
 | Change the symbol | Click the symbol at the top left, or simply start typing on the chart |
-| Change the timeframe | The buttons at the top, the arrow next to them for all of them, or type a number on the chart (`15`, `60`, `240`) and press Enter |
+| Change the timeframe | The buttons at the top, the arrow next to them for all of them, or type a number on the chart (`15`, `60`, `240`) and press Enter. A chart you were on a moment ago shows again at once |
+| Indicators | The **Indicators** button at the top, or `/` on the chart. See [Indicators](#indicators) |
 | Move the chart | Drag it. Dragging up or down moves the prices too (auto scale turns off) |
 | Zoom | Mouse wheel, or drag the time scale at the bottom |
 | Stretch the prices | Drag the price scale; double-click it for auto scale again (or the **A** button) |
@@ -67,6 +68,29 @@ next timeframe up (M15, then H1, H4, D1...), so a top-down look takes one click.
 - A smaller split keeps the other charts' symbols and timeframes: they come back when you split it
   again. The layout is remembered.
 
+### Indicators
+
+The **Indicators** button at the top (or `/` on the chart) lists them by kind, with a search. A click
+adds one to the active chart; the list stays open to add more, and Esc closes it.
+
+| Kind | Indicators |
+|---|---|
+| Moving averages | Simple (SMA), exponential (EMA), weighted (WMA), smoothed (SMMA) |
+| Bands and channels | Bollinger Bands, Keltner Channels, Donchian Channels, VWAP |
+| Trend | Supertrend, Parabolic SAR, Ichimoku Cloud, ADX and DMI |
+| Oscillators | RSI, MACD, Stochastic, Stochastic RSI, CCI, Williams %R, Momentum, ATR |
+| Volume | Volume, On Balance Volume (OBV) |
+
+- Those on the price draw over the bars. The others get a pane under the chart, on the same time
+  scale and with its own scale; drag the line above a pane to make it taller or shorter.
+- The legend (top left, or the top of a pane) shows each one's values at the bar under the mouse.
+  With the mouse on its name: hide it (the eye), its settings (the gear) or remove it (x). Its
+  settings are its inputs (lengths, the price it uses) and each line's colour, width and whether it
+  shows; double-click the name, the line or the pane to open them.
+- Right-click an indicator's name, its line or its pane for more: move a pane up or down, give it
+  its usual height again, add another.
+- Each chart keeps its own indicators, and they are remembered with the layout.
+
 ### Drawing
 
 The tools are in a bar that floats over the chart: drag it by its dotted grip to put it anywhere (it
@@ -77,7 +101,10 @@ price and date ranges. The small arrow on a tool shows the others in its group.
 
 - Click where the drawing starts and click where it ends, or press, drag and let go.
 - A path takes one click per point; double-click or press Enter to end it.
-- Click a drawing to select it. Drag it to move it, drag a round handle to reshape it.
+- Click a drawing to select it. Drag it to move it, drag a round handle to reshape it. A drawing that
+  covers an area over an order's line (a long position on your entry, a rectangle, a price range) is
+  moved, not the order. Elsewhere the order's line is dragged, even with a line drawn along it, and an
+  order's labels and buttons always come first. The pointer shows which one a press would take.
 - The **floating toolbar** above a selected drawing changes its colours, line width and style, holds
   its templates and settings, locks it and removes it. Drag it by its dots to put it elsewhere.
 - Right-click a drawing for more: clone, copy, bring to front, send to back, save as a template.
@@ -106,6 +133,10 @@ your MetaTrader 5 account instead of a fixed size.
   (or **No template**); the tool's tooltip says which one it uses.
 - **Save the selected one as a template** is in the same menu while a drawing of that tool is
   selected. A template you save becomes the one its tool draws with.
+- **Default style...** in the same menu sets what a tool's new drawings start from when no template is
+  picked (for a position, its stop and target distances too: 0 takes them from the prices on the
+  screen). **Use as the default style** in a drawing's menu takes them from that drawing, and
+  **Back to the original** in the dialog undoes it.
 - **Right-click a drawing**, then **Templates**, to apply one to that drawing.
 - A **drawing template** keeps a drawing's settings: open the template menu on the floating toolbar
   and choose **Save as a template**. A position template also keeps the distances of its stop and

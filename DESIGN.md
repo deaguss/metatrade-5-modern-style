@@ -80,6 +80,17 @@ only, like the chart under it. Measured the same way:
 | Ticket: Confirm while it can't send, `#969aa5` text | `#262626` | 5.4 |
 | Ticket: REAL account badge, white text | `#b22833` | 6.3 |
 | Ticket: warnings | `#f5a524` | 8.2 on the ticket |
+| Indicator's legend row while the mouse is on it | `#1e1e1e` | |
+| Indicator levels (dashed: RSI 30 and 70 and the like) | `rgba(120, 123, 134, 0.7)` | a line, not text |
+| Indicator band between those levels | `rgba(126, 87, 194, 0.07)` | a fill, not text |
+
+The indicators' lines start in blue `#2962ff`, orange `#ff6d00`, green `#089981`, red `#f23645` and
+purple `#7e57c2` (the Ichimoku cloud adds its own), and take the colours the trader chooses. Their
+values in the legend are in their line's colour, moved towards white until it reads 4.5:1 both on the
+chart and on the row's hover colour (`legibleOn` in `screen/web/js/util.js`): blue shows as `#5481ff`
+(5.4 on the chart, 4.7 on hover), purple as `#9879ce` (5.4, 4.7) and red as `#f34a58` (5.4, 4.7);
+orange (6.8, 5.9) and green (5.4, 4.7) as they are. Their tags on the price scale pick black or white
+text, like the price tags.
 
 The candles and the drawings take the colours the trader chooses (and their templates); the price
 tags pick black or white text, whichever reads better on the tag.
