@@ -1,6 +1,8 @@
 // The ticket's lines on the chart: the order being previewed (entry, stop loss, take profit, with
 // the money at each, dragged to change them) and the open trades of the chart's symbol (dragged to
-// open a change card, x to close or remove). Drawn after the drawings, hit before them.
+// open a change card, x to close or remove). Drawn after the drawings; what a press grabs among them
+// and the drawings is pressTarget's (pointer.js): the selected drawing's handles and the chips first,
+// then a drawing that covers an area (a long or short position, a rectangle), then the line.
 import { formatPrice, textOn, withAlpha } from './util.js';
 import { tradesOf, pipsText } from './ticketcore.js';
 
@@ -222,12 +224,6 @@ export class TradeLayer {
       if (d <= 5 && (!best || d < best.d)) best = { ...l, d };
     }
     return best;
-  }
-
-  cursorAt(c, x, y) {
-    if (this.hitChip(x, y)) return 'pointer';
-    if (this.hitLine(y)) return 'ns-resize';
-    return '';
   }
 
   // A press: true when the ticket's lines take it.

@@ -258,11 +258,12 @@ export class Drawings {
     return best;
   }
 
-  hitItem(c, x, y) {
+  // The drawing on top at (x, y); only: of those that pass it.
+  hitItem(c, x, y, only) {
     if (this.hidden) return null;
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
-      if (it.hidden) continue;
+      if (it.hidden || (only && !only(it))) continue;
       try {
         if (TOOLS[it.type].hit(c, it, x, y)) return it;
       } catch (e) {
@@ -272,17 +273,9 @@ export class Drawings {
     return null;
   }
 
-  // The cursor for the mouse at (x, y) when nothing is pressed.
-  cursorAt(c, x, y) {
-    if (this.tool || this.pending) return 'crosshair';
-    if (this.hitHandle(c, x, y)) return 'pointer';
-    const it = this.hitItem(c, x, y);
-    this.hover = it ? it.id : null;
-    return it ? 'pointer' : '';
-  }
-
-  // A press on the plot. true when the drawings took it (else the chart pans).
-  down(c, x, y) {
+  // A press on the plot. true when the drawings took it (else the chart pans). picked: the drawing
+  // the press is for, when the chart chose it (the one on top otherwise).
+  down(c, x, y, picked) {
     if (this.tool || this.pending) {
       this.createDown(c, x, y);
       return true;
@@ -292,7 +285,7 @@ export class Drawings {
       this.drag = { kind: 'handle', it: h.it, k: h.k, x, y, started: false };
       return true;
     }
-    const it = this.hitItem(c, x, y);
+    const it = picked || this.hitItem(c, x, y);
     if (it) {
       this.select(it.id);
       this.drag = { kind: 'move', it, x, y, started: false, from: clone(it), start: c.toPoint(x, y, false) };

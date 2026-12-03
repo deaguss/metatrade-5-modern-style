@@ -467,7 +467,7 @@ export const TOOLS = {
   },
 
   rect: {
-    name: 'Rectangle', group: 'shapes', n: 2,
+    name: 'Rectangle', group: 'shapes', n: 2, area: true,
     defaults: { line: line('#9c27b0', 1), fill: { show: true, color: 'rgba(156, 39, 176, 0.2)' }, extendLeft: false, extendRight: false },
     fields: [{ tab: 'Style', rows: [LINE_ROW('Border'), FILL_ROW, ...EXTEND_ROWS] }],
     colors: { line: 'line', fill: 'fill.color' },
@@ -512,7 +512,7 @@ export const TOOLS = {
   },
 
   rotrect: {
-    name: 'Rotated rectangle', group: 'shapes', n: 3,
+    name: 'Rotated rectangle', group: 'shapes', n: 3, area: true,
     defaults: { line: line('#9c27b0', 1), fill: { show: true, color: 'rgba(156, 39, 176, 0.2)' } },
     fields: [{ tab: 'Style', rows: [LINE_ROW('Border'), FILL_ROW] }],
     colors: { line: 'line', fill: 'fill.color' },
@@ -529,7 +529,7 @@ export const TOOLS = {
   },
 
   triangle: {
-    name: 'Triangle', group: 'shapes', n: 3,
+    name: 'Triangle', group: 'shapes', n: 3, area: true,
     defaults: { line: line('#f57c00', 1), fill: { show: true, color: 'rgba(245, 124, 0, 0.2)' } },
     fields: [{ tab: 'Style', rows: [LINE_ROW('Border'), FILL_ROW] }],
     colors: { line: 'line', fill: 'fill.color' },
@@ -614,7 +614,7 @@ export const TOOLS = {
   },
 
   prange: {
-    name: 'Price range', group: 'measure', n: 2,
+    name: 'Price range', group: 'measure', n: 2, area: true,
     defaults: {
       line: line('#2962ff', 1), text: { color: '#ffffff', size: 12 }, label: { show: true, bg: '#2962ff' },
       fill: { show: true, color: 'rgba(41, 98, 255, 0.2)' }, border: { show: false, color: '#2962ff' }, extendLeft: false, extendRight: false,
@@ -663,7 +663,7 @@ export const TOOLS = {
   },
 
   dprange: {
-    name: 'Date and price range', group: 'measure', n: 2,
+    name: 'Date and price range', group: 'measure', n: 2, area: true,
     defaults: { line: line('#2962ff', 1), text: { color: '#ffffff', size: 12 }, label: { show: true, bg: '#2962ff' }, fill: { show: true, color: 'rgba(41, 98, 255, 0.2)' } },
     fields: [{ tab: 'Style', rows: [LINE_ROW(), FILL_ROW, { label: 'Label', fields: [{ path: 'label.show', type: 'check' }, { path: 'label.bg', type: 'color' }, { path: 'text.color', type: 'color' }] }] }],
     colors: { line: 'line', fill: 'fill.color' },
@@ -716,6 +716,7 @@ function positionTool(side) {
     group: side > 0 ? 'long' : 'short',
     n: 1,
     side,
+    area: true,
     defaults: POSITION,
     fields: POSITION_FIELDS,
     colors: { line: 'lineColor', text: 'textColor' },

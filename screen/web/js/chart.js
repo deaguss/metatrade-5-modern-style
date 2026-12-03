@@ -6,6 +6,7 @@ import { formatPrice, withAlpha, textOn, clamp, pipSize } from './util.js';
 import { DEFAULT_STYLE, FONT, dash } from './style.js';
 import { Drawings } from './drawings.js';
 import { setPixelRatio } from './tools.js';
+import { pressTarget } from './pointer.js';
 
 const TIME_H = 28;
 
@@ -25,7 +26,8 @@ export class Chart {
     this.g = this.canvas.getContext('2d', { alpha: false });
     this.view = new View();
     this.drawings = new Drawings();
-    this.layers = [];      // drawn after the drawings and hit before them (the ticket's lines)
+    this.cursorNow = '';
+    this.layers = [];      // the ticket's lines, drawn after the drawings (what a press grabs: pressTarget)
     this.layer = null;     // the layer a press went to
     this.series = null;
     this.style = DEFAULT_STYLE;
@@ -278,6 +280,8 @@ export class Chart {
     const sinceData = this.lastData ? performance.now() - this.lastData : 0;
     this.lastData = 0;
     this.onFrame(took, sinceData);
+    // What is under a still mouse moves too (live prices, zoom): the pointer follows.
+    if (!this.mode && this.mouse) this.updateCursor();
   }
 
   paintBackground() {
@@ -573,6 +577,40 @@ export class Chart {
     return y >= this.view.h ? 'time' : 'plot';
   }
 
+  // The pointer shows what a press there would do (the press asks the same question: pressTarget),
+  // and what is being done while the button is held. Asked again after each frame too, so it follows
+  // what moved under a still mouse: live prices, a zoom, a tool picked or put away.
+  updateCursor() {
+    const m = this.mouse;
+    let cur = 'default';
+    let hover = null;
+    const pointer = CURSORS[this.cursorMode] || CROSS;
+    if (this.mode === 'pan') cur = 'grabbing';
+    else if (this.mode === 'draw') cur = this.drawings.drag ? 'grabbing' : CROSS;
+    else if (this.mode === 'layer') cur = this.layer && this.layer.drag ? 'ns-resize' : 'pointer';
+    else if (this.mode === 'scaleP') cur = 'ns-resize';
+    else if (this.mode === 'scaleT') cur = 'ew-resize';
+    else if (m && this.series && this.series.length) {
+      if (m.area === 'plot') {
+        const t = pressTarget(this.drawings, this.layers, this.context(), m.x, m.y);
+        if (t.kind === 'create') cur = CROSS;
+        else if (t.kind === 'handle' || t.kind === 'chip' || t.kind === 'drawing') cur = 'pointer';
+        else if (t.kind === 'line') cur = 'ns-resize';
+        else cur = pointer;
+        if (t.item) hover = t.item.id;
+      } else if (m.area === 'price') cur = 'ns-resize';
+      else if (m.area === 'time') cur = 'ew-resize';
+    }
+    if (!this.mode && this.drawings.hover !== hover) {
+      this.drawings.hover = hover;
+      this.dirty = true;
+    }
+    if (cur !== this.cursorNow) {
+      this.cursorNow = cur;
+      this.canvas.style.cursor = cur;
+    }
+  }
+
   bindMouse() {
     const cv = this.canvas;
     const pos = (e) => {
@@ -581,27 +619,31 @@ export class Chart {
     };
     cv.addEventListener('pointerdown', (e) => {
       if (!this.series || !this.series.length) return;
-      const { x, y } = pos(e);
-      const area = this.areaAt(x, y);
       if (e.button === 2) return;
       if (e.button === 1) {
         e.preventDefault();
         return;
       }
+      const { x, y } = pos(e);
+      const area = this.areaAt(x, y);
       cv.setPointerCapture(e.pointerId);
       const v = this.view;
+      this.mouse = { x, y, area };
       this.press = { x, y, right: v.right, top: v.top, bottom: v.bottom, barW: v.barW, auto: v.auto };
       if (area === 'plot') {
+        // One question decides what the press grabs, the same one the pointer shows: a long or short
+        // position drawn over an order's line moves the drawing, not the order.
         const ctx = this.context();
-        this.layer = this.drawings.tool || this.drawings.pending ? null : this.layers.find((L) => L.down(ctx, x, y)) || null;
-        if (this.layer) this.mode = 'layer';
-        else if (this.drawings.down(ctx, x, y)) this.mode = 'draw';
-        else {
-          this.mode = 'pan';
-          cv.style.cursor = 'grabbing';   // the chart in hand while it is dragged
-        }
+        const t = pressTarget(this.drawings, this.layers, ctx, x, y);
+        if (t.layer && t.layer.down(ctx, x, y)) {
+          this.layer = t.layer;
+          this.mode = 'layer';
+        } else if (this.drawings.down(ctx, x, y, t.item)) this.mode = 'draw';
+        else this.mode = 'pan';
       } else if (area === 'price') this.mode = 'scaleP';
       else if (area === 'time') this.mode = 'scaleT';
+      if (!this.mode) this.press = null;
+      this.updateCursor();
       this.dirty = true;
     });
     cv.addEventListener('pointermove', (e) => {
@@ -610,10 +652,8 @@ export class Chart {
       const v = this.view;
       const p = this.press;
       if (this.mode === 'layer') this.layer.move(this.context(), x, y);
-      else if (this.mode === 'draw' || (!this.mode && this.drawings.pending)) {
-        this.drawings.move(this.context(), x, y);
-        if (!this.mode) cv.style.cursor = CROSS;
-      } else if (this.mode === 'pan') {
+      else if (this.mode === 'draw' || (!this.mode && this.drawings.pending)) this.drawings.move(this.context(), x, y);
+      else if (this.mode === 'pan') {
         v.right = p.right - (x - p.x) / v.barW;
         if (Math.abs(y - p.y) > 6 || !v.auto) {
           // Free movement: dragging up or down moves the prices too, and ends auto scale.
@@ -642,35 +682,31 @@ export class Chart {
         v.barW = clamp(p.barW * f, 1, 80);
         v.right = i + (v.w - keep) / v.barW;
         this.onViewChange();
-      } else if (this.series && this.series.length && this.mouse.area === 'plot') {
-        const ctx = this.context();
-        let cur = '';
-        if (!this.drawings.tool) for (const L of this.layers) if ((cur = L.cursorAt(ctx, x, y))) break;
-        const d = this.drawings.cursorAt(ctx, x, y);
-        cv.style.cursor = cur || (d === 'crosshair' ? CROSS : d) || CURSORS[this.cursorMode] || CROSS;
-      } else cv.style.cursor = this.mouse.area === 'price' ? 'ns-resize' : this.mouse.area === 'time' ? 'ew-resize' : 'default';
+      }
       if (this.mouse.area === 'plot' && this.series && this.series.length) this.onHover(Math.round(v.iOf(x)));
+      this.updateCursor();
       this.dirty = true;
     });
     const end = (e) => {
       if (!this.mode) return;
-      if (this.mode === 'pan') cv.style.cursor = CURSORS[this.cursorMode] || CROSS;
       const { x, y } = pos(e);
       if (this.mode === 'draw') this.drawings.up(this.context(), x, y);
       if (this.mode === 'layer' && this.layer) this.layer.up(this.context(), x, y);
       this.layer = null;
       this.mode = null;
       this.press = null;
+      if (this.mouse) this.mouse = { x, y, area: this.areaAt(x, y) };
+      this.updateCursor();
       this.dirty = true;
     };
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('pointerleave', () => {
-      if (!this.mode) {
-        this.mouse = null;
-        this.onHover(null);
-        this.dirty = true;
-      }
+      if (this.mode) return;
+      this.mouse = null;
+      this.drawings.hover = null;
+      this.onHover(null);
+      this.dirty = true;
     });
     cv.addEventListener('wheel', (e) => {
       if (!this.series || !this.series.length) return;
