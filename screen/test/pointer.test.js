@@ -77,3 +77,34 @@ test('a line drawn on an order\'s line (a horizontal line at its stop): a press 
   orders.lines = [];
   assert.equal(pressTarget(d, [orders], c, 600, 495).kind, 'drawing', 'with no order there, the line is a drawing like any other');
 });
+
+// A new order being previewed whose stop sits on an open trade's stop (same price, or a few pixels
+// off): the new order is what the trader is setting up, so its line is the one a press takes.
+test('a new order\'s line on an open trade\'s line: a press grabs the new order\'s line', () => {
+  const orders = new TradeLayer({});
+  orders.lines = [
+    { y: 495, kind: 'trade', which: 'sl', trade: { ticket: 7 } },
+    { y: 495, kind: 'preview', which: 'sl' },
+  ];
+  assert.equal(orders.hitLine(495).kind, 'preview', 'at the same price');
+  orders.lines[1].y = 499;
+  assert.equal(orders.hitLine(495).kind, 'preview', 'a few pixels off, still the new order');
+  assert.equal(orders.hitLine(491).kind, 'trade', 'out of the new order\'s reach, the trade\'s line');
+  orders.lines.pop();
+  assert.equal(orders.hitLine(495).kind, 'trade', 'no new order: the trade\'s line');
+});
+
+test('a press on a new order\'s line over an open trade\'s line drags the new order', () => {
+  const c = ctx();
+  const levels = [];
+  const orders = new TradeLayer({ setLevel: (which, p) => levels.push([which, p]) });
+  orders.lines = [
+    { y: 495, kind: 'trade', which: 'sl', trade: { ticket: 7 } },
+    { y: 496, kind: 'preview', which: 'sl' },
+  ];
+  const t = pressTarget(new Drawings(), [orders], c, 600, 495);
+  assert.equal(t.kind, 'line');
+  assert.ok(t.layer.down(c, 600, 495));
+  t.layer.move(c, 600, 480);
+  assert.deepEqual(levels.at(-1), ['sl', 520], 'the new order\'s stop moved, not the trade\'s');
+});

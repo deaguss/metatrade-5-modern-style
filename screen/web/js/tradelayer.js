@@ -108,6 +108,10 @@ export class TradeLayer {
     const symbol = this.where.symbol();
     const full = (tr) => tr.position || tr.ticket === hover || tr.ticket === this.pinned || !!(pc && pc.ticket === tr.ticket);
     const trades = tradesOf(this.t.trades, symbol).sort((a, b) => full(a) - full(b));   // the one in full on top
+    // While a new order is being set up, the open trades step back (faint), and its lines take a
+    // press first (hitLine): a stop on the same price as an open trade's is the new order's.
+    const pv = symbol === this.t.symbol ? this.t.previewLines() : null;
+    g.globalAlpha = pv ? 0.4 : 1;
     // First, behind every line: a faint zone like a long or short position's, red from the entry to
     // the stop and green to the target, from when the position opened (a pending order in focus: across).
     // Each colour is filled once, as one shape: several trades at one level stay as faint as one.
@@ -179,7 +183,7 @@ export class TradeLayer {
       } });
     }
     // the order being previewed
-    const pv = symbol === this.t.symbol ? this.t.previewLines() : null;
+    g.globalAlpha = 1;
     if (pv) {
       const plan = pv.plan;
       const X = c.w - 10;
@@ -213,8 +217,10 @@ export class TradeLayer {
     return this.hits.find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) || null;
   }
 
+  // The line a press at y takes. A new order's line within reach comes first: on the same price as
+  // an open trade's line (a stop at the same distance, say), it is the one being set up.
   hitLine(y) {
-    return this.hitNear(this.lines, y);
+    return this.hitNear(this.lines.filter((l) => l.kind === 'preview'), y) || this.hitNear(this.lines, y);
   }
 
   hitNear(lines, y) {
