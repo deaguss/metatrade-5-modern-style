@@ -8,7 +8,7 @@
 import { withAlpha, textOn, formatMoney, clamp } from './util.js';
 import { dash, FONT } from './style.js';
 import { rText } from './ticketcore.js';
-import { positionStats } from './position.js';
+import { positionStats, positionPath } from './position.js';
 
 
 // ---- geometry ---------------------------------------------------------------------------------
@@ -739,11 +739,19 @@ function positionTool(side) {
       const x2 = c.x(it.pts[1] ? it.pts[1].t : e.t);
       return { x1: Math.min(x1, x2), x2: Math.max(x1, x2), ye: c.y(e.p), yt: c.y(it.target), ys: c.y(it.stop) };
     },
-    stats(c, it) {
+    // How the price has gone since the entry, on the chart's bars (null before it reached the entry).
+    path(c, it) {
+      if (!c.ohlc || !c.ohlc.length) return null;
+      return positionPath({ side, entry: it.pts[0].p, stop: it.stop, target: it.target, bars: c.ohlc,
+        from: it.pts[0].t, to: it.pts[1] ? it.pts[1].t : it.pts[0].t, price: c.price });
+    },
+    // The numbers; the result is at the path's exit (none before the entry was reached).
+    stats(c, it, path) {
       const s = it.s;
       return positionStats({
         side, entry: it.pts[0].p, stop: it.stop, target: it.target, spec: c.spec, symbol: c.symbol,
-        accountSize: s.useEquity && c.equity > 0 ? c.equity : s.accountSize, risk: s.risk, riskMode: s.riskMode, price: c.price,
+        accountSize: s.useEquity && c.equity > 0 ? c.equity : s.accountSize, risk: s.risk, riskMode: s.riskMode,
+        price: path ? path.exit : NaN,
       });
     },
     draw(c, it, state) {
@@ -756,9 +764,21 @@ function positionTool(side) {
       g.fillRect(x1, Math.min(ye, yt), w, Math.abs(yt - ye));
       g.fillStyle = s.stopColor;
       g.fillRect(x1, Math.min(ye, ys), w, Math.abs(ys - ye));
+      // The trade so far: a dotted line from the bar that reached the entry to the price now (or where
+      // the target or stop was reached), over the part travelled shaded again in its colour.
+      const path = this.path(c, it);
+      if (path) {
+        const xa = c.x(c.ohlc[path.fill].t);
+        const xb = c.x(c.ohlc[path.end].t);
+        const yx = c.y(path.exit);
+        g.fillStyle = (path.exit - it.pts[0].p) * side >= 0 ? s.targetColor : s.stopColor;
+        g.fillRect(xa, Math.min(ye, yx), xb - xa, Math.abs(yx - ye));
+        stroke(g, { color: s.lineColor, width: s.lineWidth, style: 'dotted' });
+        seg(g, { x: xa, y: ye }, { x: xb, y: yx });
+      }
       stroke(g, { color: s.lineColor, width: s.lineWidth, style: 'solid' });
       hline(g, ye, x1, x2);
-      const st = this.stats(c, it);
+      const st = this.stats(c, it, path);
       const fs = s.fontSize;
       const inf = s.info;
       const money = (v) => formatMoney(v, 2);
@@ -790,8 +810,9 @@ function positionTool(side) {
         if (inf.openPL && st.openPL !== null && !s.compact) {
           // with the money hidden, the result as R (over what the stop would lose)
           const r = st.stopAmount > 0 ? st.openPL / st.stopAmount : NaN;
-          if (!c.hideMoney) first.push('Open P&L: ' + money(st.openPL));
-          else if (Number.isFinite(r)) first.push('Open P&L: ' + rText(r));
+          const label = path.outcome === 'open' ? 'Open P&L: ' : 'Closed P&L: ';
+          if (!c.hideMoney) first.push(label + money(st.openPL));
+          else if (Number.isFinite(r)) first.push(label + rText(r));
         }
         if (inf.qty && !s.compact) {
           first.push(!c.spec ? 'Qty: ' + +st.units.toFixed(4)

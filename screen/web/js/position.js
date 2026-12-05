@@ -65,6 +65,46 @@ export function positionStats({ side, entry, stop, target, spec, symbol, account
   return out;
 }
 
+// How a position drawn on the chart has gone, bar by bar between its left and right edge (from, to:
+// times): the bar where the price first reached its entry (fill), then the bar where it first
+// reached its target or stop (end), and the price it left at (exit). A bar that reaches both counts
+// as the stop. The fill bar's own high and low are not counted: an entry on a close comes after them.
+// Without an exit the position is still open on the last bar (at price, the bid) or, when its right
+// edge comes before the last bar, ends there at that bar's close; that price past the target or stop
+// ends it at the level. Null when the price never reached the entry. bars: [{t, o, h, l, c}], oldest
+// first.
+export function positionPath({ side, entry, stop, target, bars, from, to, price }) {
+  let i = firstAtOrAfter(bars, Math.min(from, to));
+  const last = Math.max(from, to);
+  for (; i < bars.length && bars[i].t <= last; i++) if (bars[i].l <= entry && entry <= bars[i].h) break;
+  if (i >= bars.length || bars[i].t > last) return null;
+  const fill = i;
+  for (i = fill + 1; i < bars.length && bars[i].t <= last; i++) {
+    const b = bars[i];
+    if (side > 0 ? b.l <= stop : b.h >= stop) return { fill, end: i, exit: stop, outcome: 'stop' };
+    if (side > 0 ? b.h >= target : b.l <= target) return { fill, end: i, exit: target, outcome: 'target' };
+  }
+  const end = i - 1;
+  const open = end === bars.length - 1;
+  const exit = open ? price : bars[end].c;
+  // past a level now (price moved after the entry inside the bar it was put on): ended there
+  if ((exit - stop) * side <= 0) return { fill, end, exit: stop, outcome: 'stop' };
+  if ((exit - target) * side >= 0) return { fill, end, exit: target, outcome: 'target' };
+  return { fill, end, exit, outcome: open ? 'open' : 'end' };
+}
+
+// The first bar at or after time t (bars.length when none is).
+function firstAtOrAfter(bars, t) {
+  let lo = 0;
+  let hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (bars[mid].t < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 // A position's stop and target at the given distances from its entry.
 export function levelsFor(side, entry, stopDistance, targetDistance) {
   return { stop: entry - side * stopDistance, target: entry + side * targetDistance };

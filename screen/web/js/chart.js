@@ -241,6 +241,7 @@ export class Chart {
       priceTags: [],
       timeTags: [],
       indexOf: (t) => s.indexAt(t),
+      ohlc: s ? s.bars : [],
       timeAfter: (t, n) => s.timeAt(s.indexAt(t) + n),
       bars: (t1, t2) => Math.round(Math.abs(s.indexAt(t2) - s.indexAt(t1))),
       duration: (t1, t2) => duration(Math.abs(t2 - t1)),
