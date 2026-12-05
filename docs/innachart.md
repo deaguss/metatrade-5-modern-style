@@ -44,9 +44,12 @@ From then on, opening MetaTrader 5 is enough: the service starts with it, and th
 | Zoom | Mouse wheel, or drag the time scale at the bottom |
 | Stretch the prices | Drag the price scale; double-click it for auto scale again (or the **A** button) |
 | Go back to the newest bar | The button at the bottom right, or double-click the time scale |
-| Watchlist | The list icon at the top right. It starts with MetaTrader 5's Market Watch and is then your own: **+** adds a symbol, the **x** on a row (or Delete, or a right-click) removes it, drag a row to move it, the **...** menu adds sections. Click a column's title to sort by it. Click a row, or use the arrow keys, to open its chart. Drag the panel's left edge to make it wider or narrower |
+| Watchlist | The list icon at the top right. It starts with MetaTrader 5's Market Watch and is then your own: **+** adds a symbol, the **x** on a row (or Delete, or a right-click) removes it, drag a row to move it, the **...** menu adds sections. Click a column's title to sort by it. Click a row, or use the arrow keys, to open its chart. Drag the panel's left edge to make it wider or narrower. It follows a change of broker: see [Another broker](#another-broker) |
+| Orders | Under the watchlist: your open positions and pending orders. See [The orders panel](#the-orders-panel) |
+| Hide the money | The eye on the ticket's top bar, or **Hide the money** in the chart's right-click menu. See [Hiding the money](#hiding-the-money) |
 | Hide the screen (MetaTrader 5's charts show) | The **MT5** button at the top right; `Ctrl+Alt+M` or the tray icon shows it again |
 | A window of its own (to move it to another monitor, or maximise it) | The window button next to **MT5**, or the tray menu's **Separate window**. The same button glues it onto MetaTrader 5 again. The choice is remembered |
+| Hide MetaTrader 5 (it keeps running) | The tray menu's **Hide MetaTrader 5**: its window and taskbar button go, while its prices, the ActionInna EA and the InnaChart service keep running, and InnaChart becomes a window of its own. **Show MetaTrader 5** in the same menu brings it back, and so does quitting InnaChart. The choice is remembered |
 | Clear the chart | The eraser at the top: the drawings on this chart, or on every chart on the screen. `Ctrl+Z` brings them back |
 | Several charts at once | The layout button next to the chart type: one chart, two side by side, two one over the other, three (a big one and two beside it) or four (two by two). See [Several charts](#several-charts) |
 
@@ -126,6 +129,15 @@ lot step. Open the settings (the gear on the floating toolbar) for the account s
 prices, the colours and which numbers to show. **Use the account's equity** measures the risk on
 your MetaTrader 5 account instead of a fixed size.
 
+**How the trade went.** Put a position on a bar in the past and it plays the bars after it: from the
+first bar that reached the entry, a dotted line runs to the price now (the trade is still open) or to
+the bar where the target or the stop was reached (it ended there), and the part travelled is shaded
+again in green or red. A bar that reached both counts as the stop; the entry bar's own high and low
+do not count (an entry on a close comes after them). The box's right edge is where the trade stops
+being played: the line ends there, at that bar's close, when neither level was reached before.
+**Open P&L** shows a trade still running, **Closed P&L** one that ended; a position whose entry the
+price never reached shows none.
+
 ### Templates
 
 - **Right-click a tool** (or click its small arrow), then **Templates**: pick one, for example a long
@@ -159,6 +171,17 @@ The indicator at the top right shows, in milliseconds, MetaTrader 5's ping to yo
 and the round trip from the screen to MetaTrader 5 and back. Its dot is green, amber or red. Click it
 for more: the round trip to InnaChart.exe, the time from a tick's arrival to its frame on screen,
 how long one frame takes to draw, the age of the last tick, and the ticks a second.
+
+### Another broker
+
+Brokers name the same market differently: XAUUSD, XAUUSDm, XAUUSD.r or GOLD. When MetaTrader 5 logs
+in to another broker's account (or InnaChart opens with another broker's MetaTrader 5), the watchlist
+takes that broker's name for each of your symbols, looked for in its Market Watch and then among all
+its symbols, and keeps your sections and order. A symbol the broker does not have is left out, and a
+message names it. Each broker keeps its own watchlist: going back to the first broker brings its list
+back as you left it. The charts follow too, each symbol's drawings copied to its new name (unless that
+name has drawings of its own). Following a login inside a running MetaTrader 5 needs the InnaChart
+service from this version (run `install.bat` again).
 
 ## Trading
 
@@ -215,11 +238,39 @@ The ticket shows **DEMO** or **REAL** for the account, and why it cannot send wh
 it (Algo Trading off, MetaTrader 5 not connected). Every order, change and close is written to the
 EA's log, `MQL5\Files\ActionInna\log.txt`.
 
+### The orders panel
+
+Under the watchlist, every open position and pending order of the account, whatever the charts show,
+each on two lines: the symbol and its profit (or "pending"), then its side and lots and the price it
+opened at (or its entry). With the money hidden and the right column narrow, the result shows its R
+only; hold the mouse on it for the pips too. The title shows how many there are and, for the
+positions, their profit together. Click a row to open its chart. Its **x** does what the **x** on
+the chart does: it closes the position (all of it or the lots you type) after MetaTrader 5's preview
+and **Confirm close**, or removes the order after you say yes. Click the title to fold the panel.
+
+### Hiding the money
+
+When chasing an amount makes trading harder, hide it: the eye on the ticket's top bar, or **Hide the
+money** in the chart's right-click menu. Every amount in the account's currency goes, and what you
+need to trade stays:
+
+- the ticket shows the risk and the reward as a % of the account (**Risk -0.99%** at a 1% risk: the
+  lots are rounded down, so it is never more than you chose), and hides the pip value and the margin;
+- the open trades, on the chart and in the orders panel, show their result in pips and **R**: the
+  result over what the stop would lose. -1R is the stop reached, +2R twice the risk; at a 1% risk,
+  +2R is +2% of the account;
+- the stop loss and take profit labels show their distance in pips, and the card that changes them
+  the % of the account at each;
+- the long and short positions show their P&L in R, without the amounts.
+
+The money is still worked out from MetaTrader 5 underneath; only the screen hides it. It is
+remembered until you show it again.
+
 ## Where things are kept
 
 | What | Where |
 |---|---|
-| Drawings, templates, the layout | `%APPDATA%\InnaChart` (a `.bak` copy of each file's previous version is kept) |
+| Drawings, templates, the layout, the watchlist (one for each broker) | `%APPDATA%\InnaChart` (a `.bak` copy of each file's previous version is kept) |
 | The program | `%LOCALAPPDATA%\InnaChart\app` |
 | Its log | `%LOCALAPPDATA%\InnaChart\host.log` |
 
@@ -233,6 +284,7 @@ The tray icon's menu opens the saved files folder.
 | "Waiting for MetaTrader 5" | Add the InnaChart service (Set up, step 2). In the Navigator, Services > InnaChart must not show as stopped |
 | The screen does not open with MetaTrader 5 | Is the tray icon there? If not, start **InnaChart** from `%LOCALAPPDATA%\InnaChart\app`, and run `install.bat` again to let it start with Windows. Since 1.3 it starts as soon as you sign in (a task in Task Scheduler), not after the other startup programs |
 | The screen was closed by mistake | Click the tray icon, or press `Ctrl+Alt+M` |
+| MetaTrader 5's window is gone, but it still trades | **Hide MetaTrader 5** is on: the tray menu's **Show MetaTrader 5** brings it back (quitting InnaChart does too) |
 | "Neither Microsoft Edge nor Google Chrome was found" | The screen is shown in an Edge (or Chrome) app window: install either |
 | The broker ping is red | Your link to the broker is slow; the screen shows MetaTrader 5's own number |
 

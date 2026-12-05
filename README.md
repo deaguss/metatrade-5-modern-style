@@ -29,7 +29,10 @@ ticket that sits right on MetaTrader 5's own charts.
   (moving averages, Bollinger Bands, RSI, MACD, Ichimoku and more; `/` on the chart opens them), your
   own drawing and chart templates and each tool's default style, and a network indicator in
   milliseconds. Trade from it too: its order ticket
-  goes through the ActionInna EA, with the same preview and Confirm. See
+  goes through the ActionInna EA, with the same preview and Confirm, and an orders panel lists your
+  positions and pending orders to close or remove. The money can be hidden (pips, % and R show
+  instead), the watchlist follows a change of broker (XAUUSD to XAUUSDm or GOLD), and MetaTrader 5
+  can be hidden in the tray while it keeps running. See
   [docs/innachart.md](docs/innachart.md).
 - **A tidy window layout**. A short guide to a clean MetaTrader 5 window, and to the drawing tools
   MetaTrader 5 already has, free and without limits: [docs/layout.md](docs/layout.md).

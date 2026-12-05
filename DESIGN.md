@@ -80,6 +80,11 @@ only, like the chart under it. Measured the same way:
 | Ticket: Confirm while it can't send, `#969aa5` text | `#262626` | 5.4 |
 | Ticket: REAL account badge, white text | `#b22833` | 6.3 |
 | Ticket: warnings | `#f5a524` | 8.2 on the ticket |
+| Orders panel: BUY / SELL under the symbol | `#7fb0ff` / `#ff7d88` on `#141414` | 8.4 / 7.5, 6.5 / 5.8 on hover (`#2a2a2a`) |
+| Orders panel: profit / loss | `#22ab94` / `#ff6b76` on `#141414` | 6.4 / 6.7, 5.0 / 5.2 on hover |
+| Orders panel: an x under the mouse | `#d1d4dc` on `#3a3a3a` | 7.7 |
+| Open trades while a new order is set up | their lines and labels at 40% opacity | inactive: the new order's lines are the ones to use |
+| Long or short position: the trade so far | a dotted line in the position's line colour, the part travelled shaded a second time | a line, not text |
 | Indicator's legend row while the mouse is on it | `#1e1e1e` | |
 | Indicator levels (dashed: RSI 30 and 70 and the like) | `rgba(120, 123, 134, 0.7)` | a line, not text |
 | Indicator band between those levels | `rgba(126, 87, 194, 0.07)` | a fill, not text |

@@ -33,6 +33,29 @@ All notable changes to MetaTrader 5 Modern Style are recorded here. The format f
   style...**: the settings its new drawings start from when no template is picked, a long or short
   position's stop and target distances included. **Use as the default style** in a drawing's menu
   takes them from that drawing; **Back to the original** in the dialog undoes it.
+- **The orders panel.** Under the watchlist, every open position and pending order of the account,
+  whatever the charts show: the symbol, the side and lots, the price, and the profit (or "pending").
+  Click one to open its chart; its **x** closes the position or removes the order, through the same
+  card with MetaTrader 5's preview and a Confirm as on the chart. Click the title to fold it.
+- **Hide the money.** The eye on the ticket's top bar, or **Hide the money** in the chart's right-click
+  menu, hides the amounts of your account's currency everywhere: the ticket shows the risk and reward
+  as a % of the account, the open trades their result in pips and R (the result over what the stop
+  would lose: -1R is the stop), the long and short positions their P&L in R. Prices, pips and %
+  still show. It is remembered.
+- **The watchlist and the charts follow a change of broker.** Log in to another broker's account (or
+  open InnaChart with another broker's MetaTrader 5) and the watchlist takes that broker's names for
+  your symbols (XAUUSD becomes XAUUSDm, XAUUSD.r or GOLD), its sections kept; symbols the broker does
+  not have are left out and named. Each broker keeps its own list, so going back brings its list
+  back. The charts follow too, with their drawings. Following a login inside a running MetaTrader 5
+  needs the new InnaChart service (install again).
+- **A long or short position shows how the trade went.** From the bar that reached the entry, a dotted
+  line runs to the price now, or to where the target or the stop was reached, over the part travelled
+  shaded again; **Open P&L** becomes **Closed P&L** once it ended. A position whose entry the price never
+  reached shows no P&L.
+- **Hide MetaTrader 5.** The tray menu's **Hide MetaTrader 5** takes MetaTrader 5's window and its
+  taskbar button out of sight while it keeps running (prices, the ActionInna EA, the service);
+  InnaChart is then a window of its own. **Show MetaTrader 5** in the same menu brings it back, and so
+  does quitting InnaChart. It is remembered.
 
 ### Changed
 
@@ -53,6 +76,9 @@ All notable changes to MetaTrader 5 Modern Style are recorded here. The format f
 
 ### Fixed
 
+- A new order's lines come first: while you set up an order whose stop, target or entry sits on an
+  open trade's line, a press takes the new order's line, and the open trades fade a little meanwhile.
+  Before, the open trade's line was dragged.
 - A long or short position drawn over an order's line moves when you press on it; before, the order's
   line took the press. The same goes for the other drawings that cover an area (rectangles, triangles,
   price ranges). An order's labels and buttons still come first, and its line is still dragged where
