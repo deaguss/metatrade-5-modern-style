@@ -6,9 +6,12 @@
 import { el, esc, dragBy, toast, confirmBox, menuBelow } from './ui.js';
 import { orderFilled, setSound, SOUND_MODES, ownSoundProblem, setOwnSound, ownSoundName } from './sound.js';
 import { icon } from './icons.js';
-import { formatPrice, clamp, debounce } from './util.js';
+import { formatPrice, clamp, debounce, pipSize } from './util.js';
 import { tfLabel } from './timeframes.js';
-import { formMemory, fromMemory, defaultForm, previewRequest, confirmState, FRESH_MS, TYPE_HOLD_MS, stepLevel, stepRisk, pendingEntry, money, nextUnit, pipsText, slipText } from './ticketcore.js';
+import { formMemory, fromMemory, defaultForm, previewRequest, confirmState, FRESH_MS, TYPE_HOLD_MS, stepLevel, stepRisk, pendingEntry, money, nextUnit, pipsText, slipText, resultText } from './ticketcore.js';
+
+// In place of an amount while the money is hidden.
+const HIDDEN = '•••';
 
 const ACCOUNT_WORD = { demo: 'DEMO', real: 'REAL', contest: 'CONTEST' };
 const MODE_LABEL = { pips: 'pips', price: 'price', r: 'R', percent: '%', money: '$', lots: 'lot' };
@@ -65,6 +68,7 @@ export class Ticket {
     tk.innerHTML =
       '<div class="tk-head" title="Drag to move it; double-click to dock it at the right">' +
       '<span class="tk-grip">' + icon('grip', 14) + '</span><span class="tk-sym"></span><span class="tk-sub"></span><span class="grow"></span><span class="tk-acct"></span>' +
+      '<button type="button" class="icon-btn tk-money"></button>' +
       '<button type="button" class="icon-btn tk-snd"></button>' +
       '<button type="button" class="icon-btn tk-dock" title="Dock at the right edge, or float"></button>' +
       '<button type="button" class="icon-btn tk-fold" title="Fold or unfold"></button>' +
@@ -107,6 +111,17 @@ export class Ticket {
       if (!e.target.closest('button')) this.toggleDock();
     });
     this.$.dock.addEventListener('click', () => this.toggleDock());
+    // the money hidden or shown: amounts in the account's currency, on the ticket and on the chart
+    this.$.money = tk.querySelector('.tk-money');
+    this.$.money.addEventListener('click', () => {
+      const on = !this.hideMoney;
+      if (this.o.onHideMoney) this.o.onHideMoney(on);   // the charts too
+      else {
+        this.o.layout.hideMoney = on;
+        this.o.save();
+        this.paint();
+      }
+    });
     this.$.snd = tk.querySelector('.tk-snd');
     this.$.snd.addEventListener('click', () => {
       this.o.layout.sound = this.o.layout.sound === false;
@@ -239,6 +254,19 @@ export class Ticket {
     await setOwnSound(null);
     if (this.o.store) await this.o.store.put('order-sound.json', null).catch((e) => toast(e.message));
     this.useSound('both');
+  }
+
+  // Amounts in the account's currency hidden (the trader asked): prices, pips, % and R still show.
+  get hideMoney() {
+    return !!(this.o.layout && this.o.layout.hideMoney);
+  }
+
+  paintMoney() {
+    if (!this.$ || !this.$.money) return;
+    const hide = this.hideMoney;
+    this.$.money.innerHTML = icon(hide ? 'eyeOff' : 'eye', 16);
+    this.$.money.classList.toggle('on', hide);
+    this.$.money.title = hide ? 'The money is hidden: pips, % and R show instead (click to show the money)' : 'Hide the money: the balance, margin and the profit or loss in money (pips, % and R show instead)';
   }
 
   // The order sound (an order executed): on unless the trader turned it off.
@@ -672,6 +700,7 @@ export class Ticket {
   paint() {
     const f = this.form;
     const t = this.term;
+    this.paintMoney();
     const open = this.side !== 0 || !!this.o.layout.ticketOpen;
     this.el.classList.toggle('collapsed', !open);
     this.$.fold.innerHTML = open ? icon('minus', 16) : icon('plus', 16);
@@ -718,15 +747,16 @@ export class Ticket {
       const lots = plan.lots.toFixed(this.lotDigits);
       this.$.lots.textContent = lots;
       this.$.units.textContent = this.spec && this.spec.contractSize > 0 ? '(' + Math.round(plan.lots * this.spec.contractSize).toLocaleString('en-US') + ' units)' : '';
-      this.$.risk.textContent = this.cash(-plan.riskMoney);
-      this.$.riskp.textContent = '(' + plan.riskPct.toFixed(2) + '%)';
-      this.$.reward.textContent = this.cash(plan.rewardMoney);
-      this.$.rewardp.textContent = '(' + plan.rewardPct.toFixed(2) + '%)';
+      const hide = this.hideMoney;
+      this.$.risk.textContent = hide ? '-' + plan.riskPct.toFixed(2) + '%' : this.cash(-plan.riskMoney);
+      this.$.riskp.textContent = hide ? '' : '(' + plan.riskPct.toFixed(2) + '%)';
+      this.$.reward.textContent = hide ? '+' + plan.rewardPct.toFixed(2) + '%' : this.cash(plan.rewardMoney);
+      this.$.rewardp.textContent = hide ? '' : '(' + plan.rewardPct.toFixed(2) + '%)';
       this.$.rr.textContent = '1:' + plan.rr.toFixed(2);
       this.$.dist.textContent = 'SL ' + pipsText(plan.slPips) + ' \u00b7 TP ' + pipsText(plan.tpPips);
-      this.$.pipv.textContent = this.cash(plan.pipValue, false);
-      this.$.margin.textContent = this.cash(plan.margin, false);
-      this.$.free.textContent = '(free ' + this.cash(plan.freeAfter, false) + ')';
+      this.$.pipv.textContent = hide ? HIDDEN : this.cash(plan.pipValue, false);
+      this.$.margin.textContent = hide ? HIDDEN : this.cash(plan.margin, false);
+      this.$.free.textContent = hide ? '' : '(free ' + this.cash(plan.freeAfter, false) + ')';
       this.$.miniLots.textContent = lots + ' lots';
     } else {
       for (const k of ['lots', 'risk', 'reward', 'rr', 'pipv', 'margin']) this.$[k].textContent = '-';
@@ -850,16 +880,20 @@ class Card {
     const d = this.trade.digits || this.t.digits;
     const row = (k, v) => '<div class="tk-card-row"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>';
     let html = '';
+    const hide = this.t.hideMoney;
+    const cash = (v) => (hide ? '' : this.t.cash(v) + ' ');
     if (b && b.valid && this.kind === 'change') {
-      if (b.sl > 0) html += row('Stop loss', formatPrice(b.sl, d) + '  ' + this.t.cash(b.slMoney) + ' (' + b.slPct.toFixed(2) + '%)');
-      if (b.tp > 0) html += row('Take profit', formatPrice(b.tp, d) + '  ' + this.t.cash(b.tpMoney) + ' (' + b.tpPct.toFixed(2) + '%)');
+      if (b.sl > 0) html += row('Stop loss', formatPrice(b.sl, d) + '  ' + cash(b.slMoney) + '(' + b.slPct.toFixed(2) + '%)');
+      if (b.tp > 0) html += row('Take profit', formatPrice(b.tp, d) + '  ' + cash(b.tpMoney) + '(' + b.tpPct.toFixed(2) + '%)');
       if (this.which === 'open') html += row('Entry', formatPrice(b.open, d));
       if (b.rr > 0) html += row('R : R', '1:' + b.rr.toFixed(2));
       if (b.type !== this.trade.type) html += row('Becomes', b.type);
     } else if (b && b.valid) {
       html += row('Lots', b.lots + (b.left > 0 ? ' (' + b.left + ' stay open)' : ''));
       html += row('At about', formatPrice(b.price, d));
-      html += row('Profit', this.t.cash(b.profit));
+      const tr = this.trade;
+      const pip = pipSize(tr.symbol || this.t.symbol, d, Math.pow(10, -d));
+      html += row('Profit', hide ? resultText({ ...tr, profit: b.profit }, b.price, pip) : this.t.cash(b.profit));
     }
     this.$.rows.innerHTML = html;
     this.$.msg.textContent = b ? (b.valid ? b.warn || '' : b.err || '') : 'Waiting for MT5\'s preview...';

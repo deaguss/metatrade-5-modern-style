@@ -213,7 +213,28 @@ export function changeRequest(trade, which, price) {
 }
 
 // Pips as the ticket and the chart show them: 20, or 12.5 (a decimal only when there is one).
-export const pipsText = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+// With the money hidden (the trader asked not to see amounts): an open trade's result as pips from
+// its entry to price, and as R, the result over what its stop would lose, when it has a stop.
+export function resultText(tr, price, pip) {
+  const parts = [];
+  if (pip > 0 && price > 0) parts.push(signedPips(((price - tr.open) * tr.side) / pip));
+  if (tr.slMoney < 0 && Number.isFinite(tr.profit)) parts.push(rText(tr.profit / -tr.slMoney));
+  return parts.join(' · ') || '-';
+}
+
+// A stop's or a target's distance from the trade's entry in pips: minus on the losing side.
+export function levelText(tr, price, pip) {
+  return pip > 0 && price > 0 ? signedPips(((price - tr.open) * tr.side) / pip) : '-';
+}
+
+// A number with its sign, none when it rounds to nothing.
+const signed = (v, text) => (Number(text) === 0 ? '' : v > 0 ? '+' : '-') + text;
+const signedPips = (v) => signed(v, pipsText(Math.abs(v))) + ' pips';
+
+// A result as R: how many times what the stop would lose.
+export const rText = (r) => signed(r, Math.abs(r).toFixed(2)) + 'R';
+
+export const pipsText = (v) =>(Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
 
 // Where an order filled against MT5's preview, in words: slip is in pips, above 0 worse.
 export const slipText = (slip) => Math.abs(slip).toFixed(1) + ' pips ' + (slip > 0 ? 'worse' : 'better') + ' than the preview';

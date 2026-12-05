@@ -7,6 +7,7 @@
 // times), c.duration(t1, t2), and c.priceTags / c.timeTags to put labels on the scales.
 import { withAlpha, textOn, formatMoney, clamp } from './util.js';
 import { dash, FONT } from './style.js';
+import { rText } from './ticketcore.js';
 import { positionStats } from './position.js';
 
 
@@ -772,13 +773,13 @@ function positionTool(side) {
         if (inf.targetPct) tParts.push('(' + st.targetPct.toFixed(2) + '%)');
         if (inf.targetPips) tParts.push((Math.round(st.targetPips * 10) / 10) + ' pips');
         let tText = tParts.length ? 'Target: ' + tParts.join(' ') : '';
-        if (inf.targetAmount) tText += (tText ? ', ' : '') + 'Amount: ' + money(st.targetAmount);
+        if (inf.targetAmount && !c.hideMoney) tText += (tText ? ', ' : '') + 'Amount: ' + money(st.targetAmount);
         const sParts = [];
         if (inf.stopPrice) sParts.push(c.fmt(st.stopDist));
         if (inf.stopPct) sParts.push('(' + st.stopPct.toFixed(2) + '%)');
         if (inf.stopPips) sParts.push((Math.round(st.stopPips * 10) / 10) + ' pips');
         let sText = sParts.length ? 'Stop: ' + sParts.join(' ') : '';
-        if (inf.stopAmount) sText += (sText ? ', ' : '') + 'Amount: ' + money(st.stopAmount);
+        if (inf.stopAmount && !c.hideMoney) sText += (sText ? ', ' : '') + 'Amount: ' + money(st.stopAmount);
         const xm = x1 + w / 2;
         if (tText) labelBox(g, xm, yt + (yt < ye ? -13 : 13) * (fs / 12), tText, targetBg, s.textColor, fs);
         if (sText) labelBox(g, xm, ys + (ys > ye ? 13 : -13) * (fs / 12), sText, stopBg, s.textColor, fs);
@@ -786,7 +787,12 @@ function positionTool(side) {
       if (showStats) {
         const rows = [];
         const first = [];
-        if (inf.openPL && st.openPL !== null && !s.compact) first.push('Open P&L: ' + money(st.openPL));
+        if (inf.openPL && st.openPL !== null && !s.compact) {
+          // with the money hidden, the result as R (over what the stop would lose)
+          const r = st.stopAmount > 0 ? st.openPL / st.stopAmount : NaN;
+          if (!c.hideMoney) first.push('Open P&L: ' + money(st.openPL));
+          else if (Number.isFinite(r)) first.push('Open P&L: ' + rText(r));
+        }
         if (inf.qty && !s.compact) {
           first.push(!c.spec ? 'Qty: ' + +st.units.toFixed(4)
             : st.tooSmall ? 'Lots: ' + +st.exactLots.toPrecision(2) + ' (below the ' + st.minLots + ' minimum)' : 'Lots: ' + +st.lots.toFixed(lotDigits(c.spec)));

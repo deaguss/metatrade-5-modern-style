@@ -42,6 +42,7 @@ export class Chart {
     this.bid = NaN;
     this.ask = NaN;
     this.equity = 0;
+    this.hideMoney = false;   // amounts in the account's currency hidden (drawings show R instead)
     this.serverOffset = 0;   // server time minus this PC's time, ms
     this.times = [];
     this.W = 0;
@@ -235,6 +236,7 @@ export class Chart {
       symbol: this.symbol,
       pip: pipSize(this.symbol, digits, spec ? spec.point : Math.pow(10, -digits)),
       equity: this.equity,
+      hideMoney: this.hideMoney,
       priceSpan: v.top - v.bottom,
       priceTags: [],
       timeTags: [],

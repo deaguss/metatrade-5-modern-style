@@ -4,7 +4,7 @@
 // and the drawings is pressTarget's (pointer.js): the selected drawing's handles and the chips first,
 // then a drawing that covers an area (a long or short position, a rectangle), then the line.
 import { formatPrice, textOn, withAlpha } from './util.js';
-import { tradesOf, pipsText } from './ticketcore.js';
+import { tradesOf, pipsText, resultText, levelText } from './ticketcore.js';
 
 const COL = { tp: '#089981', sl: '#f23645', entry: '#787b86', buy: '#2962ff', sell: '#f23645', chip: '#161616', edge: '#4a4a4a' };
 const FONT = '12px "Trebuchet MS", Arial, sans-serif';
@@ -101,6 +101,7 @@ export class TradeLayer {
     const g = c.g;
     const fmt = (p) => formatPrice(p, c.digits);
     const cash = (v) => this.t.cash(v);
+    const hide = !!this.t.hideMoney;   // no amounts: pips and R instead
     g.save();
     // the open trades of this symbol
     const pc = this.t.pendingChange();
@@ -153,7 +154,7 @@ export class TradeLayer {
       this.entries.push({ y: ye, trade: tr });
       const sideBg = tr.side > 0 ? COL.buy : COL.sell;
       const parts = [{ t: tr.type + ' ' + Number(tr.lots).toFixed(this.t.lotDigits), bg: sideBg }];
-      parts.push(tr.position ? { t: cash(tr.profit), fg: tr.profit >= 0 ? '#22ab94' : '#ff6b76', bg: COL.chip, bd: COL.edge } : { t: 'pending', fg: '#b2b5be', bg: COL.chip, bd: COL.edge });
+      parts.push(tr.position ? { t: hide ? resultText(tr, c.price, c.pip) : cash(tr.profit), fg: tr.profit >= 0 ? '#22ab94' : '#ff6b76', bg: COL.chip, bd: COL.edge } : { t: 'pending', fg: '#b2b5be', bg: COL.chip, bd: COL.edge });
       parts.push({ t: 'x', fg: '#b2b5be', bg: COL.chip, bd: COL.edge });
       if (!tr.position && !tr.locked) this.lines.push({ y: ye, kind: 'trade', which: 'open', trade: tr });
       c.priceTags.push({ y: ye, text: fmt(lvl('open')), bg: tr.position ? COL.entry : COL.buy });
@@ -167,9 +168,10 @@ export class TradeLayer {
         if (!shown) continue;   // a pending order out of focus: its lines and prices, no labels
         // the money there from MT5; the price while the line is being changed (the card has the money)
         const m = tr[which + 'Money'];
-        const money = Number.isFinite(m) && !moved(which) && !moved('open');
-        const up = money ? m >= 0 : which === 'tp';
-        this.row(c, X, y, [{ t: which.toUpperCase(), bg: color }, { t: money ? cash(m) : fmt(p), fg: up ? '#22ab94' : '#ff6b76', bg: COL.chip, bd: color }]);
+        const money = !hide && Number.isFinite(m) && !moved(which) && !moved('open');
+        const up = money ? m >= 0 : hide ? (p - lvl('open')) * tr.side >= 0 : which === 'tp';
+        const text = money ? cash(m) : hide ? levelText({ ...tr, open: lvl('open') }, p, c.pip) : fmt(p);
+        this.row(c, X, y, [{ t: which.toUpperCase(), bg: color }, { t: text, fg: up ? '#22ab94' : '#ff6b76', bg: COL.chip, bd: color }]);
       }
       if (!shown) continue;
       // the entry's chips last: over the stop's and target's when the lines are close, x on top
@@ -191,13 +193,13 @@ export class TradeLayer {
       g.globalAlpha = pv.stale ? 0.6 : 1;
       if (pv.tp > 0) {
         const y = this.level(c, pv.tp, COL.tp, false);
-        this.row(c, X, y, [{ t: 'TP', bg: COL.tp }, { t: cash(plan.rewardMoney) + dot + pipsText(plan.tpPips || 0) + ' pips', fg: '#22ab94', bg: COL.chip, bd: COL.tp }]);
+        this.row(c, X, y, [{ t: 'TP', bg: COL.tp }, { t: (hide ? '' : cash(plan.rewardMoney) + dot) + pipsText(plan.tpPips || 0) + ' pips', fg: '#22ab94', bg: COL.chip, bd: COL.tp }]);
         c.priceTags.push({ y, text: fmt(pv.tp), bg: COL.tp });
         this.lines.push({ y, kind: 'preview', which: 'tp' });
       }
       if (pv.sl > 0) {
         const y = this.level(c, pv.sl, COL.sl, false);
-        this.row(c, X, y, [{ t: 'SL', bg: COL.sl }, { t: cash(-plan.riskMoney) + dot + pipsText(plan.slPips || 0) + ' pips', fg: '#ff6b76', bg: COL.chip, bd: COL.sl }]);
+        this.row(c, X, y, [{ t: 'SL', bg: COL.sl }, { t: (hide ? '' : cash(-plan.riskMoney) + dot) + pipsText(plan.slPips || 0) + ' pips', fg: '#ff6b76', bg: COL.chip, bd: COL.sl }]);
         c.priceTags.push({ y, text: fmt(pv.sl), bg: COL.sl });
         this.lines.push({ y, kind: 'preview', which: 'sl' });
       }

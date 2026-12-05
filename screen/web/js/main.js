@@ -1276,6 +1276,7 @@ const ticket = feed ? new Ticket(document.getElementById('chart-wrap'), {
   save: () => saveLayout(),
   store,
   onShow: (on) => tradeBtn.classList.toggle('on', on),
+  onHideMoney: (on) => setHideMoney(on),
 }) : null;
 if (ticket) {
   tradeLayers = true;
@@ -1761,6 +1762,22 @@ if (feed) {
   feed.on('stats', paintNet);
 }
 
+// Amounts in the account's currency hidden or shown, everywhere: the ticket, the order labels on the
+// charts, the long and short drawings. Prices, pips, % and R still show.
+function setHideMoney(on) {
+  app.layout.hideMoney = !!on;
+  saveLayout();
+  for (const q of panes) {
+    q.chart.hideMoney = !!on;
+    q.chart.invalidate();
+  }
+  if (ticket) {
+    ticket.paint();
+    if (ticket.card) ticket.card.paint();
+  }
+  toast(on ? 'The money is hidden: pips, % and R show instead' : 'The money shows again', 2500);
+}
+
 // A chart's own callbacks, and its drawings' (each chart has its own: the toolbars work on the active one's).
 function wirePane(p) {
   const c = p.chart;
@@ -1803,6 +1820,7 @@ function wirePane(p) {
         studiesChanged(p);
       } },
       { sep: true },
+      { label: 'Hide the money', check: !!app.layout.hideMoney, action: () => setHideMoney(!app.layout.hideMoney) },
       { label: 'Chart settings...', icon: 'gear', action: openChartSettings },
       { label: 'Import templates...', action: importTemplates },
       { label: 'Export templates...', action: exportTemplates },
@@ -1813,6 +1831,7 @@ function wirePane(p) {
   d.magnet = !!app.layout.magnet;
   d.stay = !!app.layout.stay;
   c.cursorMode = CURSORS[app.layout.cursorMode] ? app.layout.cursorMode : 'cross';
+  c.hideMoney = !!app.layout.hideMoney;
   if (active) {
     // like the other charts: their style, and their drawings locked or hidden
     c.style = active.chart.style;
@@ -1961,6 +1980,7 @@ async function start() {
   renderTop();
   paintWindowBtn();
   if (ticket) ticket.applyLayout();
+  for (const q of panes) q.chart.hideMoney = !!app.layout.hideMoney;
   for (const b of groupBtns.values()) b.paint();   // each group's last tool, from the saved layout
   placeTools();
   paintTools();
