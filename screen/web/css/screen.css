@@ -289,6 +289,37 @@ body.tools-float { grid-template-columns: 0 minmax(0, 1fr) auto; }
 
 /* ---- watchlist ---- */
 .watch { grid-area: right; position: relative; width: 320px; max-width: 45vw; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; outline: none; }
+/* the orders panel, at the bottom of the right column */
+.orders { flex: none; display: flex; flex-direction: column; max-height: 42%; border-top: 1px solid var(--line); min-height: 0; }
+.orders-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px 0 8px; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; text-align: left; flex: none; }
+.orders-head:hover { background: var(--hover); }
+.orders-fold { display: grid; place-items: center; color: var(--muted); }
+.orders-n { color: var(--muted); font-size: 12px; }
+.orders-sum { font-variant-numeric: tabular-nums; font-weight: 700; }
+.orders-sum.up, .order-row .up { color: var(--good); }
+.orders-sum.down, .order-row .down { color: var(--bad-text); }
+.orders.folded .orders-list { display: none; }
+.orders-list { overflow-y: auto; min-height: 0; }
+.orders-empty { padding: 8px 12px 12px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+/* two lines, as narrow as the watchlist goes (200px): the symbol and its result, then the side and
+   lots and the price; the results and the prices line up on the right, the x stays in sight */
+.order-row { position: relative; display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.order-row:hover { background: var(--hover); }
+.order-row .o-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.order-row .o-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.order-row .o-line > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-row .o-sym { flex: none; max-width: 60%; }
+.order-row .o-side { flex: 0 3 auto; min-width: 3.5em; font-size: 11px; }
+.order-row .o-side.buy { color: #7fb0ff; }
+.order-row .o-side.sell { color: #ff7d88; }
+.order-row .o-at { flex: 0 1 auto; color: var(--muted); font-size: 12px; }
+/* right to left, wrapping: the part that does not fit goes to a second line, which is cut off */
+.order-row .o-res { flex: 0 1 auto; display: flex; flex-flow: row-reverse wrap; column-gap: 0.3em; height: 1.3em; line-height: 1.3em; font-size: 12px; }
+.order-row .o-res > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.order-row .o-res > span:empty { display: none; }
+.order-row .o-res.wait { color: var(--muted); }
+.order-row .x { flex: none; width: 22px; height: 22px; border: 0; border-radius: 4px; display: grid; place-items: center; background: transparent; color: var(--muted); padding: 0; cursor: pointer; }
+.order-row .x:hover { color: var(--text); background: #3a3a3a; }
 .watch-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 3; }
 .watch-resize:hover, .watch-resize:active { background: rgba(41, 98, 255, 0.5); }
 .watch-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 12px; height: 40px; font-weight: 700; border-bottom: 1px solid var(--line); }

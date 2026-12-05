@@ -185,6 +185,7 @@ export function tradesOf(trades, symbol) {
   const list = trades && Array.isArray(trades.list) ? trades.list : [];
   return list.filter((t) => t.symbol === symbol).map((t) => ({
     ticket: t.ticket,
+    symbol: t.symbol,
     position: t.kind === 'position',
     type: t.type,
     side: t.side,

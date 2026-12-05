@@ -782,7 +782,7 @@ export class Ticket {
   }
 
   async cancelOrder(trade) {
-    if (!(await confirmBox({ title: 'Remove the order', text: 'Remove ' + trade.type + ' ' + trade.lots + ' ' + this.symbol + ' #' + trade.ticket + '?' }))) return;
+    if (!(await confirmBox({ title: 'Remove the order', text: 'Remove ' + trade.type + ' ' + trade.lots + ' ' + (trade.symbol || this.symbol) + ' #' + trade.ticket + '?' }))) return;
     try {
       const r = await this.feed.request({ t: 'ticket.cancel', ticket: trade.ticket }, 30000);
       toast(r.ok ? 'Removed #' + trade.ticket : 'Not removed: ' + r.err, 4000);

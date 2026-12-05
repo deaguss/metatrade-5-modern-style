@@ -12,9 +12,10 @@ import { emptyTemplates, readTemplates, mergeTemplates, toolStart, chartStart } 
 import { clamp, clone, debounce, drawingsFile, formatPrice, legibleOn, merge, withAlpha } from './util.js';
 import { icon } from './icons.js';
 import { Watchlist } from './watchlist.js';
+import { OrderList } from './orderlist.js';
 import { Ticket } from './ticket.js';
 import { orderFilled } from './sound.js';
-import { tradeEvents, soundFor } from './ticketcore.js';
+import { tradeEvents, soundFor, tradesOf } from './ticketcore.js';
 import { TradeLayer } from './tradelayer.js';
 import { CATALOG, GROUPS as STUDY_GROUPS, STUDIES } from './indicators.js';
 import { el, esc, menu, menuBelow, popupBelow, closePopups, colorPicker, dialog, formTab, prompt, confirmBox, toast, dragBy, linePreview } from './ui.js';
@@ -1306,6 +1307,25 @@ const watch = new Watchlist(right, {
   splitMenu: (name) => splitMenu(name),
 });
 
+// The account's open positions and pending orders, under the watchlist. A click shows the symbol's
+// chart; the x closes a position or removes an order through the ticket (MT5's preview, a Confirm).
+const orderList = ticket ? new OrderList(right, {
+  onPick: (name) => loadChart(name, app.layout.tf),
+  onAct: (r) => {
+    const tr = tradesOf(ticket.trades, r.symbol).find((t) => t.ticket === r.ticket);
+    if (!tr) return;
+    if (tr.position) ticket.openClose(tr);
+    else ticket.cancelOrder(tr);
+  },
+  hide: () => !!(app.layout && app.layout.hideMoney),
+  cash: (v) => ticket.cash(v),
+  quote: (s) => app.quotes.get(s),
+  onFold: (open) => {
+    app.layout.ordersOpen = open;
+    saveLayout();
+  },
+}) : null;
+
 // A watchlist symbol's right-click menu for the split view: on one of the charts on the screen, or in
 // a new chart beside the ones there (up to four), on the active chart's timeframe.
 function splitMenu(name) {
@@ -1709,6 +1729,7 @@ if (feed) {
     // the order sound when an order is executed, from any place (this ticket, the EA's panel, MT5)
     const sound = ticket ? soundFor(tradeEvents(ticket.trades, m)) : '';
     if (ticket) ticket.onTrades(m);
+    if (orderList) orderList.update(m);
     if (sound === 'fill') orderFilled();
     invalidateAll();
   });
@@ -1753,6 +1774,7 @@ if (feed) {
   feed.on('quote', (m) => {
     app.quotes.set(m.sym, m);
     watch.quote(m);
+    if (orderList) orderList.quote(m.sym);
     if (ticket && m.sym === app.layout.symbol) ticket.onTick(m.bid, m.ask);
   });
   feed.on('clock', (m) => noteServerTime(m.now * 1000));
@@ -1775,6 +1797,7 @@ function setHideMoney(on) {
     ticket.paint();
     if (ticket.card) ticket.card.paint();
   }
+  if (orderList) orderList.paint();
   toast(on ? 'The money is hidden: pips, % and R show instead' : 'The money shows again', 2500);
 }
 
@@ -1980,6 +2003,7 @@ async function start() {
   renderTop();
   paintWindowBtn();
   if (ticket) ticket.applyLayout();
+  if (orderList) orderList.setOpen(app.layout.ordersOpen !== false);
   for (const q of panes) q.chart.hideMoney = !!app.layout.hideMoney;
   for (const b of groupBtns.values()) b.paint();   // each group's last tool, from the saved layout
   placeTools();
