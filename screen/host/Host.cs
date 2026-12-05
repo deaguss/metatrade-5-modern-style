@@ -16,6 +16,7 @@ sealed class Options
     public bool NoGlue;
     public bool NoTray;   // for tests: no icon in the taskbar corner
     public string Instance = "";   // for tests: its own mutex and pipes, apart from the trader's InnaChart
+    public string Terminal = "terminal64";   // for tests: the process taken for MT5 (a stand-in's)
 
     // A name made apart for a test instance: "InnaChart.Feed" -> "InnaChart.Feed.e2e".
     public string Named(string name)
@@ -48,6 +49,12 @@ sealed class Options
                 i++;
             }
             else if (a == "--key" && next != null) { o.Key = next; i++; }
+            else if (a == "--terminal" && next != null)
+            {
+                foreach (char ch in next) if (!char.IsLetterOrDigit(ch)) throw new ArgumentException("--terminal takes letters and digits");
+                o.Terminal = next;
+                i++;
+            }
         }
         return o;
     }
@@ -118,9 +125,11 @@ sealed class Host
         feed.Message += OnFeed;
         feed.Start();
         StartTicket();
-        Glue = new Glue(UrlFor, Path.Combine(options.DataDir, "browser"));
+        Glue = new Glue(UrlFor, Path.Combine(options.DataDir, "browser"), options.Terminal);
         Glue.Enabled = !options.NoGlue;
-        Glue.Separate = ReadSetting("separate") == "1";
+        Glue.CloseOld = options.Instance == "";   // a test copy never closes the trader's screens
+        Glue.MtHidden = ReadSetting("hidemt5") == "1";
+        Glue.Separate = Glue.MtHidden || ReadSetting("separate") == "1";   // a hidden MT5 has nothing to glue onto
         Glue.Start();
     }
 
@@ -210,11 +219,21 @@ sealed class Host
     // Glued onto MT5 or a window of its own; remembered, and told to every screen.
     public void SetSeparate(bool separate)
     {
+        if (!separate && Glue.MtHidden) SetMtHidden(false);   // glued on, MT5 shows again
         Glue.SetSeparate(separate);
         WriteSetting("separate", separate ? "1" : "0");
         List<ScreenSession> all;
         lock (sessions) all = new List<ScreenSession>(sessions);
         foreach (ScreenSession s in all) s.Ws.SendText(Status(s.Pid));
+    }
+
+    // MetaTrader 5 hidden (it keeps running, the tray menu shows it again) or shown; remembered. The
+    // screen is a window of its own while MT5 is hidden.
+    public void SetMtHidden(bool hidden)
+    {
+        if (hidden && !Glue.Separate) SetSeparate(true);
+        Glue.SetMtHidden(hidden);
+        WriteSetting("hidemt5", hidden ? "1" : "0");
     }
 
     public void Stop()

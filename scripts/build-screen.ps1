@@ -68,4 +68,12 @@ if ($Tests) {
     Invoke-Csc (@('/nologo', '/target:exe', '/warn:4', "/out:$TestExe") + $Refs + $Parts + (Join-Path $HostDir 'tests\HostTests.cs'))
     & $TestExe
     if ($LASTEXITCODE -ne 0) { throw 'Host tests failed.' }
+
+    # Hiding MetaTrader 5, tried on a stand-in (a window with a chart area), never on MT5 itself.
+    $TestDir = Split-Path -Parent $TestExe
+    Invoke-Csc (@('/nologo', '/target:winexe', '/warn:4', "/out:$(Join-Path $TestDir 'FakeTerminal.exe')") + $Refs + (Join-Path $HostDir 'tests\FakeTerminal.cs'))
+    $GlueExe = Join-Path $TestDir 'GlueTests.exe'
+    Invoke-Csc (@('/nologo', '/target:exe', '/warn:4', "/out:$GlueExe") + $Refs + $Parts + (Join-Path $HostDir 'tests\GlueTests.cs'))
+    & $GlueExe
+    if ($LASTEXITCODE -ne 0) { throw 'Glue tests failed.' }
 }

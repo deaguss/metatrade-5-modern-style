@@ -56,7 +56,7 @@ static class Native
     public const int GWL_STYLE = -16, GWL_EXSTYLE = -20, GWLP_HWNDPARENT = -8;
     public const long WS_EX_APPWINDOW = 0x40000, WS_EX_TOOLWINDOW = 0x80;
     public const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20;
-    public const int SW_HIDE = 0, SW_SHOWNORMAL = 1, SW_SHOWNOACTIVATE = 4;
+    public const int SW_HIDE = 0, SW_SHOWNORMAL = 1, SW_SHOWNOACTIVATE = 4, SW_SHOWNA = 8;
     public const uint WM_CLOSE = 0x10, WM_GETICON = 0x7F, WM_SETICON = 0x80, SMTO_ABORTIFHUNG = 0x2;
     public const int SM_CXICON = 11, SM_CXSMICON = 49;
     public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B, WINEVENT_OUTOFCONTEXT = 0;
@@ -109,12 +109,14 @@ sealed class Screen
     public int RgnL, RgnT, RgnW, RgnH;   // the window region last set (window-relative)
     public bool Placed;
     public IntPtr Hook;
+    public bool MainHidden;       // MT5's own window hidden here (to the tray)
 }
 
 sealed class Glue
 {
     readonly Func<int, string> urlFor;
     readonly string profileDir;
+    readonly string terminal;     // MT5's process name: terminal64
     readonly Dictionary<int, Screen> screens = new Dictionary<int, Screen>();
     readonly Timer timer = new Timer { Interval = 200 };
     readonly Native.WinEventProc onEvent;
@@ -122,11 +124,14 @@ sealed class Glue
     public bool Enabled = true;   // open a screen with every MT5
     public bool AllHidden;
     public bool Separate;         // a window of its own instead of glued onto MT5's chart area
+    public bool MtHidden;         // MT5's own windows hidden: it keeps running, the tray shows it
+    public bool CloseOld = true;  // close the screens a run that did not end cleanly left open
 
-    public Glue(Func<int, string> urlFor, string profileDir)
+    public Glue(Func<int, string> urlFor, string profileDir, string terminal)
     {
         this.urlFor = urlFor;
         this.profileDir = profileDir;
+        this.terminal = terminal;
         onEvent = OnWinEvent;   // kept alive while hooked
         timer.Tick += (s, e) => Tick();
     }
@@ -135,8 +140,41 @@ sealed class Glue
     {
         // Only a program that opens screens closes leftovers: a test copy started with --no-glue
         // must never touch the screens of the InnaChart already running.
-        if (Enabled) CloseLeftovers();
+        if (Enabled && CloseOld) CloseLeftovers();
+        if (Enabled && !MtHidden) ShowHiddenTerminals();
         timer.Start();
+    }
+
+    // MT5's main window: the one with the chart area (an MDIClient), shown or not. Windows gives a
+    // process no main window while it is hidden, so it is looked for among the process's windows.
+    public static IntPtr FindMain(int pid)
+    {
+        IntPtr found = IntPtr.Zero;
+        Native.EnumWindows((h, l) =>
+        {
+            uint owner;
+            Native.GetWindowThreadProcessId(h, out owner);
+            if (owner != (uint)pid || Native.FindWindowEx(h, IntPtr.Zero, "MDIClient", null) == IntPtr.Zero) return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    // MT5s still hidden by a run of this program that did not end cleanly show again (when they
+    // are no longer to be hidden).
+    void ShowHiddenTerminals()
+    {
+        foreach (Process p in Process.GetProcessesByName(terminal))
+        {
+            using (p)
+            {
+                IntPtr main = FindMain(p.Id);
+                if (main == IntPtr.Zero || Native.IsWindowVisible(main)) continue;
+                Native.ShowWindow(main, Native.SW_SHOWNA);
+                Log.Write("MT5 " + p.Id + " was left hidden; shown again.");
+            }
+        }
     }
 
     // Screens left open by a run of this program that did not end cleanly: their pages hold that
@@ -165,6 +203,12 @@ sealed class Glue
     public void Stop()
     {
         timer.Stop();
+        foreach (Screen sc in screens.Values)
+        {
+            // MT5 shows again when this program ends: nothing else could show it
+            if (sc.MainHidden && Native.IsWindow(sc.Main)) Native.ShowWindow(sc.Main, Native.SW_SHOWNA);
+            sc.MainHidden = false;
+        }
         foreach (Screen sc in new List<Screen>(screens.Values)) Close(sc);
         screens.Clear();
     }
@@ -198,13 +242,14 @@ sealed class Glue
     void Scan()
     {
         var alive = new HashSet<int>();
-        foreach (Process p in Process.GetProcessesByName("terminal64"))
+        foreach (Process p in Process.GetProcessesByName(terminal))
         {
             using (p)
             {
                 IntPtr main;
                 try { main = p.MainWindowHandle; }
                 catch (InvalidOperationException) { continue; }
+                if (main == IntPtr.Zero && MtHidden) main = FindMain(p.Id);   // hidden here (to the tray)
                 if (main == IntPtr.Zero) continue;
                 IntPtr mdi = Native.FindWindowEx(main, IntPtr.Zero, "MDIClient", null);
                 if (mdi == IntPtr.Zero)
@@ -225,6 +270,7 @@ sealed class Glue
                 }
                 sc.Main = main;
                 sc.Mdi = mdi;
+                KeepMain(sc);
             }
         }
         foreach (Screen sc in new List<Screen>(screens.Values))
@@ -479,6 +525,38 @@ sealed class Glue
         if (sc.Hook != IntPtr.Zero) { Native.UnhookWinEvent(sc.Hook); sc.Hook = IntPtr.Zero; }
         if (sc.Win != IntPtr.Zero && Native.IsWindow(sc.Win)) Native.PostMessage(sc.Win, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
         sc.Win = IntPtr.Zero;
+    }
+
+    // MT5's own window hidden (it keeps running; no taskbar button) or shown again, as chosen. Shown
+    // some other way while it is to be hidden, it hides again.
+    void KeepMain(Screen sc)
+    {
+        if (MtHidden && Native.IsWindowVisible(sc.Main))
+        {
+            Native.ShowWindow(sc.Main, Native.SW_HIDE);
+            if (!sc.MainHidden) Log.Write("MT5 " + sc.Pid + " is hidden; the tray menu shows it again.");
+            sc.MainHidden = true;
+        }
+        else if (!MtHidden && sc.MainHidden)
+        {
+            Native.ShowWindow(sc.Main, Native.SW_SHOWNA);
+            sc.MainHidden = false;
+            Log.Write("MT5 " + sc.Pid + " shows again.");
+        }
+    }
+
+    // Every MT5 hidden, or shown again (and brought to the front).
+    public void SetMtHidden(bool hidden)
+    {
+        MtHidden = hidden;
+        foreach (Screen sc in screens.Values)
+        {
+            if (!Native.IsWindow(sc.Main)) continue;
+            KeepMain(sc);
+            if (hidden) continue;
+            if (Native.IsIconic(sc.Main)) Native.ShowWindow(sc.Main, 9);   // SW_RESTORE
+            Native.SetForegroundWindow(sc.Main);
+        }
     }
 
     // Hide or show the screen of one MT5 (pid), or of every MT5 (pid 0).

@@ -114,9 +114,18 @@ sealed class Tray : ApplicationContext
         }) { Checked = Program.StartsWithWindows() };
         var menu = new ContextMenuStrip();
         var separateItem = new ToolStripMenuItem("Separate window (not glued onto MetaTrader 5)", null, (s, e) => host.SetSeparate(!host.Glue.Separate));
+        // MT5 out of sight (no window, no taskbar button) while it keeps running; shown from here.
+        var mtItem = new ToolStripMenuItem("", null, (s, e) => host.SetMtHidden(!host.Glue.MtHidden));
         menu.Items.Add(showItem);
         menu.Items.Add(separateItem);
-        menu.Opening += (s, e) => separateItem.Checked = host.Glue != null && host.Glue.Separate;
+        menu.Items.Add(mtItem);
+        menu.Opening += (s, e) =>
+        {
+            separateItem.Checked = host.Glue != null && host.Glue.Separate;
+            bool hidden = host.Glue != null && host.Glue.MtHidden;
+            mtItem.Text = hidden ? "Show MetaTrader 5" : "Hide MetaTrader 5 (it keeps running; shown from here)";
+            mtItem.Enabled = host.Glue != null && host.Glue.Enabled;
+        };
         menu.Items.Add(new ToolStripMenuItem("Open in a browser tab", null, (s, e) => OpenInBrowser()));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startItem);

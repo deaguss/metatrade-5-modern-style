@@ -40,6 +40,7 @@ static class HostTests
         StoreTests();
         PlacementTests();
         RoutingTests();
+        OptionsTests();
         Console.WriteLine(passed + " passed, " + failed + " failed");
         return failed == 0 ? 0 : 1;
     }
@@ -261,6 +262,13 @@ static class HostTests
         w.Forget(a);
         Check(!w.Take(ma, out who, out id), "a closed screen's requests are forgotten");
         Equal(0, w.Count, "nothing left waiting");
+    }
+
+    static void OptionsTests()
+    {
+        Equal("terminal64", Options.Parse(new string[0]).Terminal, "MT5's process by default");
+        Equal("FakeTerminal", Options.Parse(new[] { "--terminal", "FakeTerminal" }).Terminal, "a stand-in's for tests");
+        Throws<ArgumentException>(() => Options.Parse(new[] { "--terminal", @"a\b" }), "a process name, not a path");
     }
 
     static void PlacementTests()
