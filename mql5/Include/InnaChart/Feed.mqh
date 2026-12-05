@@ -232,6 +232,7 @@ private:
    double            m_equity;
    bool              m_pulsed;   // the program sends empty frames to wake the feed
    int               m_mwCount;  // symbols in Market Watch when the list was last sent
+   string            m_broker;   // the account's company and server when the hello was last sent
 
    void              Reset()
      {
@@ -257,6 +258,7 @@ private:
 
    void              SendHello()
      {
+      m_broker = AccountInfoString(ACCOUNT_COMPANY) + "|" + AccountInfoString(ACCOUNT_SERVER);
       m_pipe.Send("{\"t\":\"hello\",\"v\":1,\"company\":" + IcJsonQuote(AccountInfoString(ACCOUNT_COMPANY)) +
                   ",\"server\":" + IcJsonQuote(AccountInfoString(ACCOUNT_SERVER)) +
                   ",\"currency\":" + IcJsonQuote(AccountInfoString(ACCOUNT_CURRENCY)) +
@@ -619,6 +621,14 @@ private:
       if(now - m_lastClock < 1000)
          return;
       m_lastClock = now;
+      // Another account, at another broker: the hello again, then its symbols, and the screen
+      // follows it (its watchlist and charts take the new broker's names).
+      if(AccountInfoString(ACCOUNT_SERVER) != "" &&
+         AccountInfoString(ACCOUNT_COMPANY) + "|" + AccountInfoString(ACCOUNT_SERVER) != m_broker)
+        {
+         SendHello();
+         SendSymbols();
+        }
       if(SymbolsTotal(true) != m_mwCount)
          SendSymbols();   // symbols added to or removed from Market Watch
       m_pipe.Send("{\"t\":\"clock\",\"now\":" + IntegerToString((long)TimeTradeServer()) + BrokerLink() + "}");
@@ -667,7 +677,7 @@ private:
      }
 
 public:
-                     CIcFeed() : m_lastTry(0), m_lastClock(0), m_balance(-1), m_equity(-1), m_pulsed(false), m_mwCount(-1) {}
+                     CIcFeed() : m_lastTry(0), m_lastClock(0), m_balance(-1), m_equity(-1), m_pulsed(false), m_mwCount(-1), m_broker("") {}
                     ~CIcFeed() { Reset(); }
 
    // One round: connect when needed, answer what arrived, send what changed.

@@ -17,7 +17,25 @@ const SYMBOLS = [
   { name: 'USDJPY', desc: 'US Dollar vs Japanese Yen', digits: 3, base: 151.2, point: 0.001, tickValue: 0.66, contract: 100000 },
   { name: 'BTCUSD', desc: 'Bitcoin vs US Dollar', digits: 2, base: 59000, point: 0.01, tickValue: 0.01, contract: 1 },
 ];
-const bySym = new Map(SYMBOLS.map((s) => [s.name, s]));
+// FAKE_BROKER=2: another broker, whose names differ (GOLD, EURUSDm, ..., and BTCUSDm only found by a
+// search, not in Market Watch), to see the watchlist and the charts follow a change of broker.
+// FAKE_BROKER_FLIP=<seconds>: the account moves between the two brokers that often, over the same
+// link (as a login to another broker's account in MT5 does).
+for (const s of SYMBOLS) s.id = s.name;
+const bySym = new Map();
+let other = false;
+let BROKER = null;
+function setBroker(isOther) {
+  other = isOther;
+  BROKER = other ? { company: 'Other Fake Broker', server: 'OtherFake-Demo' } : { company: 'Fake Broker', server: 'Fake-Demo' };
+  bySym.clear();
+  for (const s of SYMBOLS) {
+    s.name = !other ? s.id : s.id === 'XAUUSD' ? 'GOLD' : s.id + 'm';
+    s.mw = !(other && s.id === 'BTCUSD');
+    bySym.set(s.name, s);
+  }
+}
+setBroker(process.env.FAKE_BROKER === '2');
 const latencyMs = Number(process.env.FAKE_FEED_DELAY || 0);   // to see how the screen shows a slow link
 
 // A repeatable "random" number in [0, 1) for a symbol and a time.
@@ -121,7 +139,7 @@ function handle(msg) {
     case 'find': {
       const q = String(msg.q || '').toLowerCase();
       send({ t: 'found', id, list: SYMBOLS.filter((x) => x.name.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q))
-        .map((x) => ({ name: x.name, desc: x.desc, path: 'Fake\\' + x.name, mw: true })) });
+        .map((x) => ({ name: x.name, desc: x.desc, path: 'Fake\\' + x.name, mw: x.mw !== false })) });
       break;
     }
     case 'spec':
@@ -137,8 +155,26 @@ function handle(msg) {
   }
 }
 
+function sendHello() {
+  send({ t: 'hello', v: 1, ...BROKER, currency: 'USD', build: 5000, maxBars: 100000, now: now(), pulse: true });
+}
+
+const flip = Number(process.env.FAKE_BROKER_FLIP || 0);
+if (flip > 0) {
+  setInterval(() => {
+    setBroker(!other);
+    watch = [];
+    quotes = [];
+    console.log('Now at ' + BROKER.company + '.');
+    if (socket) {
+      sendHello();
+      sendSymbols();
+    }
+  }, flip * 1000);
+}
+
 function sendSymbols() {
-  send({ t: 'symbols', list: SYMBOLS.map((s) => ({ name: s.name, desc: s.desc, digits: s.digits })) });
+  send({ t: 'symbols', list: SYMBOLS.filter((s) => s.mw !== false).map((s) => ({ name: s.name, desc: s.desc, digits: s.digits })) });
 }
 
 function tick() {
@@ -174,7 +210,7 @@ function connect() {
   sock.on('connect', () => {
     socket = sock;
     console.log('Connected to InnaChart.exe as process ' + process.pid + '.');
-    send({ t: 'hello', v: 1, company: 'Fake Broker', server: 'Fake-Demo', currency: 'USD', build: 5000, maxBars: 100000, now: now(), pulse: true });
+    sendHello();
     sendSymbols();
   });
   sock.on('data', (chunk) => {
@@ -232,7 +268,7 @@ function priceNow(s, side) {
   const bid = Number(priceAt(s, now()).toFixed(s.digits));
   return side > 0 ? Number((bid + s.point * 15).toFixed(s.digits)) : bid;
 }
-const pipOf = (s) => (s.digits === 3 || s.digits === 5 ? s.point * 10 : s.name.startsWith('XAU') ? 0.1 : s.point);
+const pipOf = (s) => (s.digits === 3 || s.digits === 5 ? s.point * 10 : s.id.startsWith('XAU') ? 0.1 : s.point);
 const perLot = (s, dist) => (dist / s.point) * s.tickValue;
 
 function tradesMsg() {

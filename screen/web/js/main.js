@@ -13,6 +13,7 @@ import { clamp, clone, debounce, drawingsFile, formatPrice, legibleOn, merge, wi
 import { icon } from './icons.js';
 import { Watchlist } from './watchlist.js';
 import { OrderList } from './orderlist.js';
+import { brokerKey, followItems, matchSymbol, readWatchlist, searchWords } from './brokers.js';
 import { Ticket } from './ticket.js';
 import { orderFilled } from './sound.js';
 import { tradeEvents, soundFor, tradesOf } from './ticketcore.js';
@@ -52,6 +53,8 @@ const app = {
   templates: emptyTemplates(),
   hello: null,
   symbols: [],         // Market Watch: {name, desc, digits}
+  watchBroker: '',     // the broker the watchlist is for (its company)
+  watchOthers: {},     // the other brokers' own watchlists, by broker
   quotes: new Map(),   // symbol -> {bid, ask, prev}
   tickTime: 0,         // the last tick's server time, ms
   offsets: [],         // lower bounds of (server time - this PC's time), ms, with when seen
@@ -1286,7 +1289,8 @@ if (ticket) {
 
 // ---- the watchlist ----------------------------------------------------------------------------
 
-const saveWatchlist = debounce((items) => store.put('watchlist.json', { version: 1, items }).catch((e) => toast(e.message)), 300);
+const saveWatchlist = debounce((items) => store.put('watchlist.json', { version: 2, broker: app.watchBroker, items, others: app.watchOthers })
+  .catch((e) => toast(e.message)), 300);
 const watch = new Watchlist(right, {
   onPick: (name) => loadChart(name, app.layout.tf),
   onChange: (items) => {
@@ -1750,6 +1754,7 @@ if (feed) {
     renderTop();
     if (ticket && app.layout.symbol) ticket.setSymbol(app.layout.symbol, symbolDesc(app.layout.symbol));
     subscribeQuotes();
+    followBroker();
     if (app.symbols.length) {
       // a chart without a symbol yet (the first start) shows gold, or the first symbol
       const gold = app.symbols.find((s) => /^xau/i.test(s.name));
@@ -1782,6 +1787,83 @@ if (feed) {
     for (const q of panes) q.chart.equity = m.equity;
   });
   feed.on('stats', paintNet);
+}
+
+// Another broker (another account in MT5, or another MT5): the watchlist becomes the one kept for
+// that broker or, the first time there, this one moved onto its names (XAUUSD -> XAUUSDm or GOLD);
+// the charts follow, and their drawings with them. The list of the broker left is kept for its
+// return. Called once the new broker's symbols are in (they follow its hello), and once the saved
+// watchlist is read.
+let following = false;
+async function followBroker() {
+  const key = brokerKey(app.hello);
+  if (!ready || !app.symbols.length || !key || key === app.watchBroker || following) return;
+  const was = app.watchBroker;
+  app.watchBroker = key;
+  if (!was) {
+    // the first start that knows brokers: the list is this broker's
+    if (app.watchSaved) saveWatchlist(watch.items);
+    return;
+  }
+  following = true;
+  try {
+    for (const q of panes) if (q.D.owner) saveDrawings.flush(q.D.owner, q.D.items);
+    const names = [...new Set([...watch.symbols(), ...panes.map((q) => q.symbol).filter(Boolean)])];
+    const map = await symbolMap(names);
+    let missing = [];
+    if (app.watchSaved) {
+      // (a list never changed is Market Watch, which follows by itself)
+      app.watchOthers[was] = watch.items;
+      const own = app.watchOthers[key];
+      delete app.watchOthers[key];
+      const moved = followItems(watch.items, map);
+      missing = own ? [] : moved.missing;
+      watch.change(own || moved.items);
+    }
+    for (const [from, to] of map) if (to && to !== from) await copyDrawings(from, to);
+    for (const q of panes) {
+      const to = q.symbol && map.get(q.symbol);
+      if (to && to !== q.symbol) loadChart(to, q.tf, q);
+    }
+    toast('Another broker: ' + key + '. The watchlist and the charts follow it' +
+      (missing.length ? '; not found here: ' + missing.join(', ') : '') + '.', missing.length ? 8000 : 4000);
+  } finally {
+    following = false;
+  }
+}
+
+// Each name's symbol at this broker (see matchSymbol): from Market Watch, else from MT5's search of
+// all the broker's symbols.
+async function symbolMap(names) {
+  const pool = app.symbols.map((s) => ({ name: s.name, mw: true }));
+  const map = new Map();
+  for (const name of names) {
+    let to = matchSymbol(name, pool);
+    if (!to && feed) {
+      for (const q of searchWords(name)) {
+        try {
+          const r = await feed.request({ t: 'find', q });
+          pool.push(...r.list.map((x) => ({ name: x.name, mw: x.mw })));
+        } catch (e) {
+          // not found: the name stays without a match
+        }
+      }
+      to = matchSymbol(name, pool);
+    }
+    map.set(name, to);
+  }
+  return map;
+}
+
+// A symbol's drawings copied to its name at another broker, unless that name has drawings of its own.
+async function copyDrawings(from, to) {
+  try {
+    if (drawingsFile(from) === drawingsFile(to) || (await store.get(drawingsFile(to), null))) return;
+    const saved = await store.get(drawingsFile(from), null);
+    if (saved && Array.isArray(saved.items) && saved.items.length) await store.put(drawingsFile(to), { ...saved, symbol: to });
+  } catch (e) {
+    // the drawings stay under the old name
+  }
 }
 
 // Amounts in the account's currency hidden or shown, everywhere: the ticket, the order labels on the
@@ -1973,9 +2055,12 @@ window.addEventListener('beforeunload', () => {
 
 async function start() {
   const [layout, templates, saved] = await Promise.all([store.getOr('layout.json', null), store.getOr('templates.json', null), store.getOr('watchlist.json', null)]);
-  if (saved && Array.isArray(saved.items)) {
+  const list = readWatchlist(saved);
+  if (list) {
     app.watchSaved = true;
-    watch.setItems(saved.items);
+    app.watchBroker = list.broker;
+    app.watchOthers = list.others;
+    watch.setItems(list.items);
   }
   if (templates) app.templates = readTemplates(templates).templates;
   app.layout = { ...clone(LAYOUT_DEFAULT), ...(layout || {}) };
@@ -1998,6 +2083,7 @@ async function start() {
     app.layout.tf = active.tf;
   }
   ready = true;
+  followBroker();
   if (app.layout.watchWidth) watch.setWidth(app.layout.watchWidth);
   showWatchlist();
   renderTop();
